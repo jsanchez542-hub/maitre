@@ -510,7 +510,8 @@ test.describe('the call to the restaurant, from the browser', () => {
     expect(await call.evaluate((dialog) => Math.round(dialog.getBoundingClientRect().top))).toBe(150);
     await page.keyboard.press('Escape');
     await expect(call).toBeHidden();
-    expect(await page.locator('dialog.call').evaluate((dialog) => dialog.style.cssText)).toBe('');
+    // The browser hides the call at once; the page hands its styles back a moment later, after the next frame.
+    await expect.poll(() => page.locator('dialog.call').evaluate((dialog) => dialog.style.cssText)).toBe('');
   });
 
   test('asks for the microphone on «Appeler», and spends no call when it is refused', async ({ page }) => {
