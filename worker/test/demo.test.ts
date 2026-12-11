@@ -1,5 +1,6 @@
 import { env, listDurableObjectIds, reset, runDurableObjectAlarm, runInDurableObject, SELF } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { newSandboxId, sandboxKey } from '../src/demo.js';
 import { modelPrices } from '../src/spend.js';
 import { budgetStub, demoStub } from '../src/env.js';
 import worker from '../src/index.js';
@@ -310,6 +311,24 @@ describe('the public demo', () => {
     expect((await SELF.fetch(`${DEMO}/sandboxes/${sandbox}/day?date=${EVENING}&language=fr`)).status).toBe(404);
   });
 
+  it('answers that a deleted restaurant is not there without writing anything, so none comes back empty with no alarm', async () => {
+    fakeNetwork();
+    // A deleted restaurant keeps nothing, as one never opened: a well signed id of either finds an empty object, which
+    // the visitor's panel reads every few seconds until a new restaurant replaces it.
+    const key = await sandboxKey(env.DEMO_SANDBOX_SECRET);
+    if (!key) throw new Error('the test config must set DEMO_SANDBOX_SECRET');
+    const sandbox = await newSandboxId(key);
+    expect((await SELF.fetch(`${DEMO}/sandboxes/${sandbox}/clock`)).status).toBe(404);
+    expect((await SELF.fetch(`${DEMO}/sandboxes/${sandbox}/day?date=${EVENING}&language=fr`)).status).toBe(404);
+    const restaurant = demoStub(env, sandbox);
+    if (!restaurant) throw new Error('the test config must set DATA_JURISDICTION');
+    await runInDurableObject(restaurant, async (_instance, state) => {
+      expect(state.storage.sql.exec(`SELECT name FROM sqlite_master`).toArray()).toEqual([]);
+      expect([...(await state.storage.list()).keys()]).toEqual([]);
+      expect(await state.storage.getAlarm()).toBeNull();
+    });
+  });
+
   it('knows nothing of an id it never gave, and refuses what is not one of its routes', async () => {
     fakeNetwork();
     expect((await SELF.fetch(`${DEMO}/sandboxes/AAAAAAAAAAAAAAAAAAAAAA/day?date=${EVENING}`)).status).toBe(404);
@@ -408,8 +427,10 @@ describe('what the public demo spends', () => {
     const sandbox = await opened();
     const restaurant = demoStub(env, sandbox);
     if (!restaurant) throw new Error('the test config must set DATA_JURISDICTION');
-    // The log of turns is gone: the reply is written, paid for, and then cannot be logged.
-    await runInDurableObject(restaurant, async (_instance, state) => {
+    // The log of turns is gone: the reply is written, paid for, and then cannot be logged. It is read first, as the
+    // dashboard reads it, so the restaurant has its log before the table goes.
+    await runInDurableObject(restaurant, async (instance, state) => {
+      await instance.recentTurns(1);
       state.storage.sql.exec('DROP TABLE turns');
     });
     vi.spyOn(console, 'error').mockImplementation(() => undefined);

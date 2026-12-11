@@ -44,6 +44,7 @@ export const es: Messages = {
     recorded: 'Ver una conversación grabada',
     notSent: 'Este mensaje no se ha enviado. Vuelva a intentarlo.',
     local: 'El directo no está disponible ahora mismo: el panel muestra una noche grabada.',
+    tooManyRequests: 'Demasiadas solicitudes seguidas desde su red: espere un minuto.',
   },
   site: {
     title: 'Maître | asistente de reservas para restaurantes',

@@ -12,6 +12,8 @@
 # The microphone, for the call to the restaurant, only on the three home pages that offer it; no frame gets it.
 # Each page takes its Permissions-Policy from one rule alone. Cloudflare applies matching rules in an order of its
 # own: on maitre.live, "/" took the policy of "/*" after its own, and the second one closed the microphone.
+# An unknown address gets its 404 page under that same address, which only "/*" matches, so it has no
+# Permissions-Policy. That is safe: a 404 page asks for no device, runs no script but its own, and no frame can hold it.
 /
   Permissions-Policy: camera=(), microphone=(self), geolocation=(), payment=(), usb=()
 

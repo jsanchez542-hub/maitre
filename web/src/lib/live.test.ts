@@ -89,6 +89,9 @@ describe('the live demo’s API', () => {
       answering(status, { error: code });
       expect(await problemOf(say('abc', 'session-1', 'Bonsoir', 'fr'))).toBe(code);
     }
+    // The limit on everything one network sends asks for the same minute's wait as the chat's own pace.
+    answering(429, { error: 'too_many_requests' });
+    expect(await problemOf(say('abc', 'session-1', 'Bonsoir', 'fr'))).toBe('rate_limited');
     answering(400, { error: 'body_too_large' });
     expect(await problemOf(say('abc', 'session-1', 'Bonsoir', 'fr'))).toBe('invalid');
     // A code that happens to be the name of an object's own method is still a code nobody knows.

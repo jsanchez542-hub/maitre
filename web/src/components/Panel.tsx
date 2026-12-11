@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { messagesFor, type Messages } from '../i18n/messages';
 import { liveBackend, localBackend, type PanelBackend, type Reading } from '../lib/backend';
 import { connect } from '../lib/connect';
-import { LiveError, readClockOf } from '../lib/live';
+import { LiveError, readClockOf, type LiveProblem } from '../lib/live';
 import { keepPlace, readScrolled, restoreScrolled, takePlace, type PanelPlace } from '../lib/place';
 import { chatKey, readPlayed } from '../lib/played';
 import { currentSandbox, forgetSandbox, takeNews } from '../lib/sandbox';
@@ -102,6 +102,9 @@ export function Panel({ language }: { language: Language }) {
   const onScreen = useRef<PlainDate | undefined>(undefined);
   onScreen.current = reading ? date : undefined;
   const reads = useRef(0);
+  // The new restaurant that replaces one past its day, while it opens. Cloudflare's check can outlast the next read
+  // on a slow phone, and every read that finds the old restaurant gone waits for this one instead of opening another.
+  const reopening = useRef<Promise<void> | null>(null);
   const moved = useRef(false);
   const place = useRef<PanelPlace>({});
   // How far each part had scrolled in the other language, put back once the day is on screen.
@@ -136,6 +139,9 @@ export function Panel({ language }: { language: Language }) {
     );
   };
 
+  /** Why the restaurant did not answer: a network that asked too much in a minute only has to wait. */
+  const unreachable = (problem: LiveProblem): string => (problem === 'rate_limited' ? t.live.tooManyRequests : t.live.offline);
+
   const read = async (target: PlainDate = shown.current): Promise<Reading | undefined> => {
     const source = backend.current;
     if (!source) return undefined;
@@ -151,12 +157,17 @@ export function Panel({ language }: { language: Language }) {
     } catch (error) {
       if (!(error instanceof LiveError)) throw error;
       if (error.problem === 'not_found') {
-        // The visitor's restaurant is past its day: a new one opens, seeded at the hour it opens.
-        forgetSandbox();
-        setToast(t.live.expired);
-        void goLive();
+        // The visitor's restaurant is past its day: a new one opens, seeded at the hour it opens. A read of a
+        // restaurant already replaced says nothing more.
+        if (source === backend.current && !reopening.current) {
+          forgetSandbox();
+          setToast(t.live.expired);
+          reopening.current = goLive().finally(() => {
+            reopening.current = null;
+          });
+        }
       } else if (id === reads.current) {
-        setToast(t.live.offline);
+        setToast(unreachable(error.problem));
       }
       return undefined;
     }
@@ -170,7 +181,7 @@ export function Panel({ language }: { language: Language }) {
       return await run(source);
     } catch (error) {
       if (!(error instanceof LiveError)) throw error;
-      setToast(t.live.offline);
+      setToast(unreachable(error.problem));
       return undefined;
     }
   };
@@ -464,7 +475,7 @@ export function Panel({ language }: { language: Language }) {
       </div>
       {/* The tour points at the service's parts: it waits for the service to be on screen. */}
       {app && current === 'service' && (
-        <Tour t={t.panel.tour} back={t.service.today} language={language} date={app.date} snapshot={app.snapshot} restart={tours} live={live} onShown={setTouring} />
+        <Tour t={t.panel.tour} back={t.service.today} language={language} date={app.date} snapshot={app.snapshot} config={app.config} restart={tours} live={live} onShown={setTouring} />
       )}
     </div>
   );

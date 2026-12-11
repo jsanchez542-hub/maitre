@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import { ALLERGENS, allergenStatus, messages, type AllergenAnswer, type Dish } from '../../src/index.js';
 import { FakeDemo } from './fake-demo';
 
@@ -729,6 +729,30 @@ test('the chat opens the restaurant in the page’s language', async ({ page }) 
   await expect.poll(() => demo.openedIn).toEqual(['es']);
 });
 
+test('a restaurant past its day gives way to one new restaurant, however many reads find it gone first', async ({ page }) => {
+  // Cloudflare's check as a slow phone can take it, longer than the panel waits between two reads. Each check is counted.
+  await page.route(/^https:\/\/challenges\.cloudflare\.com\/turnstile\//, (route) =>
+    route.fulfill({
+      contentType: 'text/javascript',
+      body: `window.turnstile = { render(container, options) { window.checks = (window.checks || 0) + 1; setTimeout(() => options.callback('test-token'), 2000); return 'widget'; }, remove() {} };`,
+    }),
+  );
+  await open(page, '/panel/');
+  await expect.poll(() => demo.openedIn).toEqual(['fr']);
+  // The Worker deletes the restaurant at the end of its day, and the visitor comes back to the tab: the panel reads at
+  // once, and once more before Cloudflare has vouched for the visitor again.
+  demo.expire();
+  const replacement = page.waitForRequest((request) => request.url().includes(`/sandboxes/${demo.sandbox}/day`));
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(page.getByRole('status')).toHaveText(/^Votre restaurant repart à neuf\s:/);
+  await replacement;
+  expect(await page.evaluate(() => (window as unknown as { checks: number }).checks)).toBe(2);
+  expect(demo.openedIn).toEqual(['fr', 'fr']);
+});
+
 test('what the chat booked waits for the first visit’s tour, and shows once it ends', async ({ page, isMobile }) => {
   await page.addInitScript(() => {
     if (sessionStorage.getItem('tour-test')) return;
@@ -862,6 +886,21 @@ test('the chat says what stopped a message, and keeps it to send again', async (
   await expect(chat.getByRole('status')).toContainText('Vous avez envoyé à ce restaurant tous les messages');
   await chat.getByRole('button', { name: 'Ouvrir un nouveau restaurant' }).click();
   await expect(chat.getByRole('status')).toHaveCount(0);
+  await field.press('Enter');
+  await expect(chat.locator('.chat__line--agent')).toHaveCount(2);
+});
+
+test('stopped by the limit on everything a network sends, the chat asks for a minute, stays live and keeps the message', async ({ page }) => {
+  await open(page, '/');
+  await openChat(page);
+  const chat = page.getByRole('dialog');
+  const field = chat.getByRole('textbox', { name: 'Votre message' });
+  await field.fill('Êtes-vous ouverts dimanche soir ?');
+  // A few panels open on the same wifi can reach it together.
+  demo.failNext.chat = { status: 429, error: 'too_many_requests' };
+  await field.press('Enter');
+  await expect(chat.getByRole('status')).toHaveText(/^Trop de messages d’affilée\s: attendez une minute avant le suivant\.$/);
+  await expect(field).toHaveValue(/^Êtes-vous ouverts dimanche soir/);
   await field.press('Enter');
   await expect(chat.locator('.chat__line--agent')).toHaveCount(2);
 });
@@ -1095,6 +1134,9 @@ test.describe('Merrain’s site', () => {
     await menu.getByRole('link', { name: 'Horaires d’ouverture' }).click();
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await expect(page).toHaveURL(/#horaires$/);
+    // The page glides to the section, for over a second on a long page: the menu opens again once it is there. Opened
+    // halfway, it cut the glide short while the browser was still taking the page to the section.
+    await expect.poll(() => page.locator('#horaires').evaluate((section) => section.getBoundingClientRect().top)).toBeCloseTo(0, 0);
 
     await toggle.click();
     await page.keyboard.press('Escape');
@@ -1858,6 +1900,26 @@ test.describe('the controls, drawn as one system', () => {
     await expect(page.getByRole('radio', { name: 'Mollusques' }).locator('..')).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(page.viewportSize()?.width);
   });
+
+  test('on a touch screen no field is written under 16 px, which an iPhone zooms the page into', async ({ page, isMobile }) => {
+    test.skip(!isMobile, 'A mouse never makes the page zoom into a field.');
+    const zoomedInto = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>('input:not([type="checkbox"], [type="radio"]), select, textarea')]
+          .filter((field) => field.getClientRects().length > 0 && parseFloat(getComputedStyle(field).fontSize) < 16)
+          .map((field) => field.id || field.closest('label')?.textContent?.trim() || field.outerHTML.slice(0, 80)),
+      );
+    await open(page, '/panel/#settings');
+    await page.locator('#rules-edit').click();
+    await expect(page.locator('#rules-form').getByRole('spinbutton', { name: 'Ouverture' })).toBeVisible();
+    expect(await zoomedInto()).toEqual([]);
+    await page.getByRole('link', { name: 'Service', exact: true }).click();
+    await expect(page.locator('#salle-search')).toBeVisible();
+    expect(await zoomedInto()).toEqual([]);
+    await page.getByRole('button', { name: 'Nouvelle réservation' }).click();
+    await expect(page.getByRole('dialog', { name: 'Nouvelle réservation' })).toBeVisible();
+    expect(await zoomedInto()).toEqual([]);
+  });
 });
 
 test.describe('a change of language keeps the panel where the visitor is', () => {
@@ -2003,6 +2065,26 @@ test.describe('the owner changes the restaurant’s settings, and the assistant 
     await expect(monday).toHaveText(/^Lundi\s*dîner\s: arrivées de 19:00\sà 21:30$/i);
     expect(demo.saved).toEqual([{ weekly: { ...demo.evening.engine.config.weekly, 1: [{ service: 'dinner', firstSeating: '19:00', lastSeating: '21:30' }] } }]);
     expect(errors).toEqual([]);
+  });
+
+  test('on a Monday, opening Monday’s dinner makes it the service the bar and the tour speak of', async ({ page }) => {
+    // Monday 19 October at 15:00 in Bordeaux: Merrain closes on Mondays, and the panel opens on Tuesday.
+    demo = new FakeDemo(new Date('2026-10-19T13:00:00.000Z'));
+    await demo.install(page);
+    await open(page, '/panel/#settings');
+    const bar = page.locator('.demo-bar__note');
+    await expect(bar).toHaveText(/, 15\sh(\s0\d)?, prochain service mardi$/);
+    await page.locator('#hours-edit').click();
+    const form = page.locator('#hours-form');
+    await form.getByRole('group', { name: 'Lundi' }).getByRole('checkbox', { name: 'dîner' }).check();
+    await form.getByRole('button', { name: 'Enregistrer' }).click();
+    await expect(page.getByRole('status')).toHaveText(/^Réglages enregistrés/);
+    // Tonight's dinner is today's service now: the bar points at no other day, and the tour says that the panel still
+    // shows Tuesday, with the way back to today.
+    await expect(bar).toHaveText(/^Démo\s: vous gérez Merrain, lundi 19\soctobre, 15\sh(\s0\d)?$/);
+    await page.getByRole('link', { name: 'Service', exact: true }).click();
+    await page.getByRole('button', { name: 'Visite guidée', exact: true }).click();
+    await expect(page.locator('#tour-body')).toHaveText(/: le panel s’ouvre sur mardi 20\soctobre, avec ses couverts et ses réservations\. «\sAujourd’hui\s» ramène au service du jour\.$/);
   });
 
   test('says a day that cannot stand before anything is sent', async ({ page }) => {
@@ -2610,6 +2692,25 @@ test.describe('the staff at work, on the French panel', () => {
     await expect(page.locator('.rows .row').first()).toBeAttached();
     // Back: the same press goes through.
     await page.unroute(/\/v1\/demo\/sandboxes\//);
+    await card.getByRole('button', { name: 'Confirmer', exact: true }).click();
+    await expect(page.getByRole('status')).toHaveText(/^Bernard\s: confirmée$/);
+    expect(errors).toEqual([]);
+  });
+
+  test('turned away for asking too much in a minute, the panel says to wait, not to check the connection', async ({ page }) => {
+    const errors = watchErrors(page, /\/v1\/demo\/sandboxes\//);
+    await open(page, '/panel/');
+    await showPlan(page);
+    await page.getByRole('button', { name: /^9, Bernard 20:15, / }).click();
+    const card = page.getByRole('region', { name: /^Table 9/ });
+    // The Worker's limit on everything one network sends, which a few panels open on the same wifi can reach together.
+    const limited = (route: Route) => route.fulfill({ status: 429, contentType: 'application/json', body: JSON.stringify({ error: 'too_many_requests' }) });
+    await page.route(/\/v1\/demo\/sandboxes\//, limited);
+    await card.getByRole('button', { name: 'Confirmer', exact: true }).click();
+    await expect(page.getByRole('status')).toHaveText(/^Trop de demandes d’affilée depuis votre réseau\s: attendez une minute\.$/);
+    await expect(card).toBeVisible();
+    // The minute is over: the same press goes through.
+    await page.unroute(/\/v1\/demo\/sandboxes\//, limited);
     await card.getByRole('button', { name: 'Confirmer', exact: true }).click();
     await expect(page.getByRole('status')).toHaveText(/^Bernard\s: confirmée$/);
     expect(errors).toEqual([]);

@@ -29,14 +29,14 @@ export function DayNav({ app }: { app: PanelApp }) {
 
 /** The restaurant's own time, on the panel and in the demo's bar. */
 export function Clock({ app }: { app: PanelApp }) {
-  const { t, language, snapshot } = app;
+  const { t, language, snapshot, config } = app;
 
   // The bar is static HTML outside this island: its line says the restaurant's day and time as the panel reads them,
-  // and, when no service is left today, that the panel shows the next one.
+  // and, when no service is left today, that the panel shows the next one, by the hours its owner set.
   useEffect(() => {
     const when = document.getElementById('demo-when');
     if (!when) return;
-    const next = serviceDayAt(snapshot.now);
+    const next = serviceDayAt(snapshot.now, config);
     const day = typeset(formatDate(snapshot.today, language, snapshot.today));
     const time = typeset(formatTime(snapshot.time, language));
     const ahead = next === snapshot.today ? '' : `, ${t.demo.next(t.site.weekdays[isoWeekday(next) - 1] ?? '')}`;

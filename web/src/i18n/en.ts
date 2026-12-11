@@ -44,6 +44,7 @@ export const en: Messages = {
     recorded: 'Watch a recorded conversation',
     notSent: 'This message didn’t go through. Try again.',
     local: 'Live isn’t available right now: the panel shows a recorded evening.',
+    tooManyRequests: 'Too many requests in a row from your network: wait a minute.',
   },
   site: {
     title: 'Maître | booking assistant for restaurants',

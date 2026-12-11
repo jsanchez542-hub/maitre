@@ -43,6 +43,7 @@ export const fr: Messages = {
     recorded: 'Voir une conversation enregistrée',
     notSent: 'Ce message n’est pas parti. Réessayez.',
     local: `Le direct n’est pas disponible pour le moment${NNBSP}: le panel montre une soirée enregistrée.`,
+    tooManyRequests: `Trop de demandes d’affilée depuis votre réseau${NNBSP}: attendez une minute.`,
   },
   site: {
     title: 'Maître | assistant de réservation pour restaurants',

@@ -1,4 +1,4 @@
-import { formatDate, formatTime, type Language, type PlainDate } from 'maitre';
+import { formatDate, formatTime, type BusinessConfig, type Language, type PlainDate } from 'maitre';
 import { serviceDayAt } from 'maitre/demo';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Messages } from '../i18n/messages';
@@ -55,6 +55,7 @@ export function Tour({
   language,
   date,
   snapshot,
+  config,
   restart,
   live,
   onShown,
@@ -66,6 +67,8 @@ export function Tour({
   /** The day the panel shows, which a booking from the chat may have moved off today. */
   date: PlainDate;
   snapshot: Snapshot;
+  /** The restaurant's settings, whose hours say which service comes next. */
+  config: BusinessConfig;
   restart: number;
   live: boolean;
   /** Told whether the tour is on screen: the panel holds back what would cover the parts it points at. */
@@ -79,7 +82,7 @@ export function Tour({
 
   // The first step says what the panel shows: today's service while one is still going, the next one otherwise, or the
   // day a booking from the chat opened it on.
-  const next = serviceDayAt(snapshot.now);
+  const next = serviceDayAt(snapshot.now, config);
   const today = typeset(formatDate(snapshot.today, language, snapshot.today));
   const time = typeset(formatTime(snapshot.time, language));
   const day = (plain: PlainDate) => typeset(formatDate(plain, language, snapshot.today));
