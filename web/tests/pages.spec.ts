@@ -2025,6 +2025,26 @@ test.describe('the owner changes the restaurant’s settings, and the assistant 
     expect(errors).toEqual([]);
   });
 
+  test('on a Monday, opening Monday’s dinner makes it the service the bar and the tour speak of', async ({ page }) => {
+    // Monday 19 October at 15:00 in Bordeaux: Merrain closes on Mondays, and the panel opens on Tuesday.
+    demo = new FakeDemo(new Date('2026-10-19T13:00:00.000Z'));
+    await demo.install(page);
+    await open(page, '/panel/#settings');
+    const bar = page.locator('.demo-bar__note');
+    await expect(bar).toHaveText(/, 15\sh(\s0\d)?, prochain service mardi$/);
+    await page.locator('#hours-edit').click();
+    const form = page.locator('#hours-form');
+    await form.getByRole('group', { name: 'Lundi' }).getByRole('checkbox', { name: 'dîner' }).check();
+    await form.getByRole('button', { name: 'Enregistrer' }).click();
+    await expect(page.getByRole('status')).toHaveText(/^Réglages enregistrés/);
+    // Tonight's dinner is today's service now: the bar points at no other day, and the tour says that the panel still
+    // shows Tuesday, with the way back to today.
+    await expect(bar).toHaveText(/^Démo\s: vous gérez Merrain, lundi 19\soctobre, 15\sh(\s0\d)?$/);
+    await page.getByRole('link', { name: 'Service', exact: true }).click();
+    await page.getByRole('button', { name: 'Visite guidée', exact: true }).click();
+    await expect(page.locator('#tour-body')).toHaveText(/: le panel s’ouvre sur mardi 20\soctobre, avec ses couverts et ses réservations\. «\sAujourd’hui\s» ramène au service du jour\.$/);
+  });
+
   test('says a day that cannot stand before anything is sent', async ({ page }) => {
     await open(page, '/panel/#settings');
     await page.locator('#hours-edit').click();

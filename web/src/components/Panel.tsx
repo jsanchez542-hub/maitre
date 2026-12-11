@@ -464,7 +464,7 @@ export function Panel({ language }: { language: Language }) {
       </div>
       {/* The tour points at the service's parts: it waits for the service to be on screen. */}
       {app && current === 'service' && (
-        <Tour t={t.panel.tour} back={t.service.today} language={language} date={app.date} snapshot={app.snapshot} restart={tours} live={live} onShown={setTouring} />
+        <Tour t={t.panel.tour} back={t.service.today} language={language} date={app.date} snapshot={app.snapshot} config={app.config} restart={tours} live={live} onShown={setTouring} />
       )}
     </div>
   );
