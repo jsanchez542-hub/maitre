@@ -215,9 +215,9 @@ interface TurnHooks {
  * that is what makes a double booking impossible rather than unlikely.
  */
 export class Restaurant extends DurableObject<Env> {
-  #engine: BookingEngine;
-  protected readonly store: SqlStore;
-  readonly #conversations: Conversations;
+  #sqlStore: SqlStore | undefined;
+  #conversationLog: Conversations | undefined;
+  #bookingEngine: BookingEngine | undefined;
   /** Turns of one conversation run in order, even when a guest sends two messages while the model is thinking. */
   readonly #queues = new Map<string, Promise<unknown>>();
   /** Today's spending on the model, requests still on their way counted at the most they could cost. */
@@ -225,12 +225,29 @@ export class Restaurant extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    this.store = new SqlStore(ctx.storage);
-    this.#conversations = new Conversations(ctx.storage.sql);
-    this.#engine = this.#engineFor(this.store.config() ?? DEMO_RESTAURANT);
     void ctx.blockConcurrencyWhile(async () => {
       this.#spent = (await ctx.storage.get<DaySpend>(SPENT_TODAY)) ?? this.#spent;
     });
+  }
+
+  /**
+   * The restaurant's tables, written the first time something uses them rather than when the object starts. A demo
+   * restaurant deleted at the end of its day starts again, empty, whenever its id is read: it answers that it is not
+   * there before it reaches its tables, and so it writes nothing that no alarm would ever delete.
+   */
+  protected get store(): SqlStore {
+    this.#sqlStore ??= new SqlStore(this.ctx.storage);
+    return this.#sqlStore;
+  }
+
+  get #conversations(): Conversations {
+    this.#conversationLog ??= new Conversations(this.ctx.storage.sql);
+    return this.#conversationLog;
+  }
+
+  get #engine(): BookingEngine {
+    this.#bookingEngine ??= this.#engineFor(this.store.config() ?? DEMO_RESTAURANT);
+    return this.#bookingEngine;
   }
 
   #engineFor(config: BusinessConfig): BookingEngine {
@@ -272,7 +289,7 @@ export class Restaurant extends DurableObject<Env> {
     }
     if (problems.length > 0) return { status: 'invalid', problems };
     this.store.saveConfig(next);
-    this.#engine = this.#engineFor(next);
+    this.#bookingEngine = this.#engineFor(next);
     return { status: 'ok', config: next, outsideHours: this.#engine.bookingsOutsideHours(dashboardLanguage(language)) };
   }
 
