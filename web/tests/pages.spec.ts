@@ -729,6 +729,30 @@ test('the chat opens the restaurant in the page’s language', async ({ page }) 
   await expect.poll(() => demo.openedIn).toEqual(['es']);
 });
 
+test('a restaurant past its day gives way to one new restaurant, however many reads find it gone first', async ({ page }) => {
+  // Cloudflare's check as a slow phone can take it, longer than the panel waits between two reads. Each check is counted.
+  await page.route(/^https:\/\/challenges\.cloudflare\.com\/turnstile\//, (route) =>
+    route.fulfill({
+      contentType: 'text/javascript',
+      body: `window.turnstile = { render(container, options) { window.checks = (window.checks || 0) + 1; setTimeout(() => options.callback('test-token'), 2000); return 'widget'; }, remove() {} };`,
+    }),
+  );
+  await open(page, '/panel/');
+  await expect.poll(() => demo.openedIn).toEqual(['fr']);
+  // The Worker deletes the restaurant at the end of its day, and the visitor comes back to the tab: the panel reads at
+  // once, and once more before Cloudflare has vouched for the visitor again.
+  demo.expire();
+  const replacement = page.waitForRequest((request) => request.url().includes(`/sandboxes/${demo.sandbox}/day`));
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(page.getByRole('status')).toHaveText(/^Votre restaurant repart à neuf\s:/);
+  await replacement;
+  expect(await page.evaluate(() => (window as unknown as { checks: number }).checks)).toBe(2);
+  expect(demo.openedIn).toEqual(['fr', 'fr']);
+});
+
 test('what the chat booked waits for the first visit’s tour, and shows once it ends', async ({ page, isMobile }) => {
   await page.addInitScript(() => {
     if (sessionStorage.getItem('tour-test')) return;

@@ -102,6 +102,9 @@ export function Panel({ language }: { language: Language }) {
   const onScreen = useRef<PlainDate | undefined>(undefined);
   onScreen.current = reading ? date : undefined;
   const reads = useRef(0);
+  // The new restaurant that replaces one past its day, while it opens. Cloudflare's check can outlast the next read
+  // on a slow phone, and every read that finds the old restaurant gone waits for this one instead of opening another.
+  const reopening = useRef<Promise<void> | null>(null);
   const moved = useRef(false);
   const place = useRef<PanelPlace>({});
   // How far each part had scrolled in the other language, put back once the day is on screen.
@@ -151,10 +154,15 @@ export function Panel({ language }: { language: Language }) {
     } catch (error) {
       if (!(error instanceof LiveError)) throw error;
       if (error.problem === 'not_found') {
-        // The visitor's restaurant is past its day: a new one opens, seeded at the hour it opens.
-        forgetSandbox();
-        setToast(t.live.expired);
-        void goLive();
+        // The visitor's restaurant is past its day: a new one opens, seeded at the hour it opens. A read of a
+        // restaurant already replaced says nothing more.
+        if (source === backend.current && !reopening.current) {
+          forgetSandbox();
+          setToast(t.live.expired);
+          reopening.current = goLive().finally(() => {
+            reopening.current = null;
+          });
+        }
       } else if (id === reads.current) {
         setToast(t.live.offline);
       }

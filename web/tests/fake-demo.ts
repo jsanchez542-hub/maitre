@@ -77,7 +77,8 @@ const QUIET: Omit<Activity, 'from' | 'to'> = {
  */
 export class FakeDemo {
   evening: DemoEvening;
-  readonly sandbox = 'test0123456789abcdef0123456789ab';
+  /** The visitor's restaurant, which the next opening also gets: another one once this one has expired. */
+  sandbox = 'test0123456789abcdef0123456789ab';
   /** An error to answer, once, instead of the next request of that kind: { error } with its status, as the Worker does. */
   readonly failNext: Partial<Record<'open' | 'chat' | 'call', { status: number; error: string }>> = {};
   /** The restaurant's settings as its owner left them, and each change it kept. A test may have it refuse the next one. */
@@ -119,6 +120,11 @@ export class FakeDemo {
     this.evening = demoEvening({ now: this.now, store: this.#store, language });
     this.engine = this.evening.engine;
     this.config = this.engine.config;
+  }
+
+  /** The end of the restaurant's day, as the Worker's alarm deletes it: its id is not found from then on. */
+  expire(): void {
+    this.sandbox = 'test0123456789abcdef0123456789cd';
   }
 
   async install(page: Page): Promise<void> {
