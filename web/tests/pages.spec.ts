@@ -1134,6 +1134,9 @@ test.describe('Merrain’s site', () => {
     await menu.getByRole('link', { name: 'Horaires d’ouverture' }).click();
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await expect(page).toHaveURL(/#horaires$/);
+    // The page glides to the section, for over a second on a long page: the menu opens again once it is there. Opened
+    // halfway, it cut the glide short while the browser was still taking the page to the section.
+    await expect.poll(() => page.locator('#horaires').evaluate((section) => section.getBoundingClientRect().top)).toBeCloseTo(0, 0);
 
     await toggle.click();
     await page.keyboard.press('Escape');
