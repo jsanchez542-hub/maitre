@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { messagesFor, type Messages } from '../i18n/messages';
 import { liveBackend, localBackend, type PanelBackend, type Reading } from '../lib/backend';
 import { connect } from '../lib/connect';
-import { LiveError, readClockOf } from '../lib/live';
+import { LiveError, readClockOf, type LiveProblem } from '../lib/live';
 import { keepPlace, readScrolled, restoreScrolled, takePlace, type PanelPlace } from '../lib/place';
 import { chatKey, readPlayed } from '../lib/played';
 import { currentSandbox, forgetSandbox, takeNews } from '../lib/sandbox';
@@ -139,6 +139,9 @@ export function Panel({ language }: { language: Language }) {
     );
   };
 
+  /** Why the restaurant did not answer: a network that asked too much in a minute only has to wait. */
+  const unreachable = (problem: LiveProblem): string => (problem === 'rate_limited' ? t.live.tooManyRequests : t.live.offline);
+
   const read = async (target: PlainDate = shown.current): Promise<Reading | undefined> => {
     const source = backend.current;
     if (!source) return undefined;
@@ -164,7 +167,7 @@ export function Panel({ language }: { language: Language }) {
           });
         }
       } else if (id === reads.current) {
-        setToast(t.live.offline);
+        setToast(unreachable(error.problem));
       }
       return undefined;
     }
@@ -178,7 +181,7 @@ export function Panel({ language }: { language: Language }) {
       return await run(source);
     } catch (error) {
       if (!(error instanceof LiveError)) throw error;
-      setToast(t.live.offline);
+      setToast(unreachable(error.problem));
       return undefined;
     }
   };

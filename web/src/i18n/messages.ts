@@ -45,6 +45,8 @@ export interface Messages {
     notSent: string;
     /** The panel's word when the live demo cannot open: it shows the evening in the browser instead. */
     local: string;
+    /** The panel's word when the restaurant turns away a network that asked too much in a minute: it reads again after. */
+    tooManyRequests: string;
   };
   site: {
     title: string;

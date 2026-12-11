@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import { ALLERGENS, allergenStatus, messages, type AllergenAnswer, type Dish } from '../../src/index.js';
 import { FakeDemo } from './fake-demo';
 
@@ -886,6 +886,21 @@ test('the chat says what stopped a message, and keeps it to send again', async (
   await expect(chat.getByRole('status')).toContainText('Vous avez envoyé à ce restaurant tous les messages');
   await chat.getByRole('button', { name: 'Ouvrir un nouveau restaurant' }).click();
   await expect(chat.getByRole('status')).toHaveCount(0);
+  await field.press('Enter');
+  await expect(chat.locator('.chat__line--agent')).toHaveCount(2);
+});
+
+test('stopped by the limit on everything a network sends, the chat asks for a minute, stays live and keeps the message', async ({ page }) => {
+  await open(page, '/');
+  await openChat(page);
+  const chat = page.getByRole('dialog');
+  const field = chat.getByRole('textbox', { name: 'Votre message' });
+  await field.fill('Êtes-vous ouverts dimanche soir ?');
+  // A few panels open on the same wifi can reach it together.
+  demo.failNext.chat = { status: 429, error: 'too_many_requests' };
+  await field.press('Enter');
+  await expect(chat.getByRole('status')).toHaveText(/^Trop de messages d’affilée\s: attendez une minute avant le suivant\.$/);
+  await expect(field).toHaveValue(/^Êtes-vous ouverts dimanche soir/);
   await field.press('Enter');
   await expect(chat.locator('.chat__line--agent')).toHaveCount(2);
 });
@@ -2674,6 +2689,25 @@ test.describe('the staff at work, on the French panel', () => {
     await expect(page.locator('.rows .row').first()).toBeAttached();
     // Back: the same press goes through.
     await page.unroute(/\/v1\/demo\/sandboxes\//);
+    await card.getByRole('button', { name: 'Confirmer', exact: true }).click();
+    await expect(page.getByRole('status')).toHaveText(/^Bernard\s: confirmée$/);
+    expect(errors).toEqual([]);
+  });
+
+  test('turned away for asking too much in a minute, the panel says to wait, not to check the connection', async ({ page }) => {
+    const errors = watchErrors(page, /\/v1\/demo\/sandboxes\//);
+    await open(page, '/panel/');
+    await showPlan(page);
+    await page.getByRole('button', { name: /^9, Bernard 20:15, / }).click();
+    const card = page.getByRole('region', { name: /^Table 9/ });
+    // The Worker's limit on everything one network sends, which a few panels open on the same wifi can reach together.
+    const limited = (route: Route) => route.fulfill({ status: 429, contentType: 'application/json', body: JSON.stringify({ error: 'too_many_requests' }) });
+    await page.route(/\/v1\/demo\/sandboxes\//, limited);
+    await card.getByRole('button', { name: 'Confirmer', exact: true }).click();
+    await expect(page.getByRole('status')).toHaveText(/^Trop de demandes d’affilée depuis votre réseau\s: attendez une minute\.$/);
+    await expect(card).toBeVisible();
+    // The minute is over: the same press goes through.
+    await page.unroute(/\/v1\/demo\/sandboxes\//, limited);
     await card.getByRole('button', { name: 'Confirmer', exact: true }).click();
     await expect(page.getByRole('status')).toHaveText(/^Bernard\s: confirmée$/);
     expect(errors).toEqual([]);

@@ -62,6 +62,8 @@ const PROBLEMS: Record<string, LiveProblem> = {
   not_configured: 'not_configured',
   not_found: 'not_found',
   rate_limited: 'rate_limited',
+  // The limit on everything one network sends: to the visitor, the same minute to wait.
+  too_many_requests: 'rate_limited',
   sandbox_limit: 'sandbox_limit',
   call_limit: 'call_limit',
   calls_unavailable: 'calls_unavailable',
