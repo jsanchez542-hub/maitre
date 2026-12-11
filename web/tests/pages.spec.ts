@@ -1858,6 +1858,26 @@ test.describe('the controls, drawn as one system', () => {
     await expect(page.getByRole('radio', { name: 'Mollusques' }).locator('..')).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(page.viewportSize()?.width);
   });
+
+  test('on a touch screen no field is written under 16 px, which an iPhone zooms the page into', async ({ page, isMobile }) => {
+    test.skip(!isMobile, 'A mouse never makes the page zoom into a field.');
+    const zoomedInto = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>('input:not([type="checkbox"], [type="radio"]), select, textarea')]
+          .filter((field) => field.getClientRects().length > 0 && parseFloat(getComputedStyle(field).fontSize) < 16)
+          .map((field) => field.id || field.closest('label')?.textContent?.trim() || field.outerHTML.slice(0, 80)),
+      );
+    await open(page, '/panel/#settings');
+    await page.locator('#rules-edit').click();
+    await expect(page.locator('#rules-form').getByRole('spinbutton', { name: 'Ouverture' })).toBeVisible();
+    expect(await zoomedInto()).toEqual([]);
+    await page.getByRole('link', { name: 'Service', exact: true }).click();
+    await expect(page.locator('#salle-search')).toBeVisible();
+    expect(await zoomedInto()).toEqual([]);
+    await page.getByRole('button', { name: 'Nouvelle réservation' }).click();
+    await expect(page.getByRole('dialog', { name: 'Nouvelle réservation' })).toBeVisible();
+    expect(await zoomedInto()).toEqual([]);
+  });
 });
 
 test.describe('a change of language keeps the panel where the visitor is', () => {

@@ -3271,3 +3271,14 @@ button.row:hover {
     cursor: pointer;
   }
 }
+
+/*
+ * An iPhone zooms the page into a field whose text is under 16 px, and leaves it zoomed. After the rules that set their
+ * size.
+ */
+@media (pointer: coarse) {
+  .search input,
+  .field__unit input {
+    font-size: 16px;
+  }
+}
