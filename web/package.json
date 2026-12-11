@@ -23,7 +23,7 @@
     "@fontsource/ibm-plex-mono": "5.3.2",
     "@fontsource/ibm-plex-sans": "5.3.1",
     "astro": "7.4.14",
-    "livekit-client": "2.25.0",
+    "livekit-client": "2.26.2",
     "preact": "10.29.8"
   },
   "devDependencies": {
