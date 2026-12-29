@@ -27,7 +27,7 @@ import { speechKeyterms } from '../../src/speech.js';
 import { addDays, localNow, zonedInstant } from '../../src/calendar.js';
 import type { PhoneSource } from '../../src/store.js';
 import { errandOf, runTool, type ToolOutput } from '../../src/tools.js';
-import { CALL_ENDINGS, Conversations, RETENTION_DAYS, type CallEndedBy, type CallLog, type TurnLog } from './conversations.js';
+import { CALL_ENDINGS, type CallEndedBy, type CallLog, Conversations, RETENTION_DAYS, type StoredSession, type TurnLog } from './conversations.js';
 import type { Env } from './env.js';
 import { modelPrices, ModelSpend, setting, type TokenPrices } from './spend.js';
 import { SqlStore } from './sql-store.js';
@@ -106,14 +106,8 @@ export interface CallStart {
  */
 export type CallStarted = { status: 'ok'; sessionId: string; language: Language; greeting: string; keyterms: string[] };
 
-/** What the caller said, as speech recognition heard it, with the id the line gave the turn. */
-export interface CallTurn {
-  sessionId: string;
-  /** Chosen by the line: asking again with the same id after a dropped connection gets the same answer, never a second turn. */
-  turnId: string;
-  message: string;
-  /** The language speech recognition heard: the conversation follows a caller who switches. */
-  language: string;
+/** How much of the last reply the caller heard, when it was not all of it. */
+export interface LastReplyHeard {
   /** When the caller cut the last reply short, the part of it they heard. */
   heard?: string;
   /**
@@ -123,8 +117,18 @@ export interface CallTurn {
   unheard?: string;
 }
 
+/** What the caller said, as speech recognition heard it, with the id the line gave the turn. */
+export interface CallTurn extends LastReplyHeard {
+  sessionId: string;
+  /** Chosen by the line: asking again with the same id after a dropped connection gets the same answer, never a second turn. */
+  turnId: string;
+  message: string;
+  /** The language speech recognition heard: the conversation follows a caller who switches. */
+  language: string;
+}
+
 /** The keys the caller pressed after being asked for their number. */
-export interface KeypadEntry {
+export interface KeypadEntry extends LastReplyHeard {
   sessionId: string;
   turnId: string;
   digits: string;
@@ -174,6 +178,23 @@ function callIdProblems(sessionId: unknown, turnId: unknown): string[] {
   if (typeof sessionId !== 'string' || !SESSION_ID.test(sessionId)) problems.push('sessionId must be 8 to 64 letters, digits, dashes or underscores');
   if (typeof turnId !== 'string' || !SESSION_ID.test(turnId)) problems.push('turnId must be 8 to 64 letters, digits, dashes or underscores');
   return problems;
+}
+
+/** What is wrong with what the line says was heard, if anything. */
+function heardProblems({ heard, unheard }: LastReplyHeard): string[] {
+  const problems: string[] = [];
+  if (heard !== undefined && (typeof heard !== 'string' || heard.length > MAX_SPOKEN)) problems.push('heard must be text');
+  if (unheard !== undefined && (typeof unheard !== 'string' || !SESSION_ID.test(unheard))) problems.push('unheard must be a turn id');
+  return problems;
+}
+
+/** The conversation with only what the caller heard of its last reply, and whether that was nothing. */
+function asHeard({ transcript, lastTurn }: StoredSession, { heard, unheard }: LastReplyHeard): { transcript: TranscriptEntry[]; nothing: boolean } {
+  // The words that ask again for a number nobody could read are not in the conversation: they say nothing of the reply before them.
+  if ((lastTurn?.answer as ChatAnswer | undefined)?.outcome === 'keypad_unreadable') return { transcript, nothing: false };
+  // Only the last reply can be the one nobody heard: a turn the restaurant never answered leaves the conversation as it is.
+  if (unheard !== undefined && lastTurn?.id === unheard) return { transcript: unsaid(transcript), nothing: true };
+  return { transcript: heard ? cutShort(transcript, heard) : transcript, nothing: false };
 }
 
 /**
@@ -518,8 +539,7 @@ export class Restaurant extends DurableObject<Env> {
     const problems = callIdProblems(request.sessionId, request.turnId);
     if (typeof request.message !== 'string' || request.message.length > MAX_SPOKEN) problems.push(`message must be text of at most ${MAX_SPOKEN} characters`);
     if (!isLanguage(request.language)) problems.push('language must be fr, en or es');
-    if (request.heard !== undefined && (typeof request.heard !== 'string' || request.heard.length > MAX_SPOKEN)) problems.push('heard must be text');
-    if (request.unheard !== undefined && (typeof request.unheard !== 'string' || !SESSION_ID.test(request.unheard))) problems.push('unheard must be a turn id');
+    problems.push(...heardProblems(request));
     if (problems.length > 0) return { status: 'invalid', problems };
     const apiKey = this.modelKey();
     if (!apiKey) return { status: 'not_configured' };
@@ -531,16 +551,14 @@ export class Restaurant extends DurableObject<Env> {
       const stored = this.#conversations.get(request.sessionId);
       if (!stored) throw new Error('The call vanished between its check and its turn');
       if (stored.lastTurn?.id === request.turnId) return send({ type: 'answer', ...(stored.lastTurn.answer as ChatAnswer) });
-      // Only the last reply can be the one nobody heard: a turn the restaurant never answered leaves the conversation as it is.
-      const unheard = request.unheard !== undefined && stored.lastTurn?.id === request.unheard;
-      const transcript = unheard ? unsaid(stored.transcript) : request.heard ? cutShort(stored.transcript, request.heard) : stored.transcript;
+      const { transcript, nothing } = asHeard(stored, request);
       const session: Session = {
         id: request.sessionId,
         channel: 'voice',
         language,
         ...(stored.phone && stored.phoneSource ? { phone: { e164: stored.phone, source: stored.phoneSource } } : {}),
       };
-      const hooks = { ...this.#workingLine(request.turnId, language, send), unheardBefore: unheard };
+      const hooks = { ...this.#workingLine(request.turnId, language, send), unheardBefore: nothing };
       const answer = await this.#turn(session, transcript, request.message, apiKey, hooks);
       send({ type: 'answer', ...answer });
     });
@@ -552,11 +570,13 @@ export class Restaurant extends DurableObject<Env> {
    * made, or the request passed to the team gets it. A number that cannot be
    * read is asked for again, in words the caller hears. A call that already has
    * its number takes none from the keypad: the one the phone network gave is
-   * worth more than any a caller types, and a typed one is typed once.
+   * worth more than any a caller types, and a typed one is typed once. Typing it
+   * agrees to nothing the caller did not hear of the reply that asked for it.
    */
   async keypad(request: KeypadEntry): Promise<CallStream | Invalid | { status: 'not_configured' } | { status: 'time_limit' }> {
     const problems = callIdProblems(request.sessionId, request.turnId);
     if (typeof request.digits !== 'string' || !/^[0-9*#]{1,24}$/.test(request.digits)) problems.push('digits must be 1 to 24 keypad keys');
+    problems.push(...heardProblems(request));
     if (problems.length > 0) return { status: 'invalid', problems };
     const apiKey = this.modelKey();
     if (!apiKey) return { status: 'not_configured' };
@@ -571,6 +591,7 @@ export class Restaurant extends DurableObject<Env> {
       if (!stored) throw new Error('The call vanished between its check and its turn');
       if (stored.lastTurn?.id === request.turnId) return send({ type: 'answer', ...(stored.lastTurn.answer as ChatAnswer) });
       const now = new Date().toISOString();
+      const { transcript, nothing } = asHeard(stored, request);
       // The # that closes a number comes off one key at a time, not with a regular expression: linear on any input.
       let digits = request.digits;
       while (digits.endsWith('#')) digits = digits.slice(0, -1);
@@ -585,16 +606,17 @@ export class Restaurant extends DurableObject<Env> {
           askForPhone: true,
           hangUp: false,
         };
-        this.#conversations.save({ ...stored, updatedAt: now, lastTurn: { id: request.turnId, answer } });
+        this.#conversations.save({ ...stored, transcript, updatedAt: now, lastTurn: { id: request.turnId, answer } });
         return send({ type: 'answer', ...answer });
       }
       // Two numbers sent at the same moment: the one that got here first stays.
       const phone = stored.phone && stored.phoneSource ? { e164: stored.phone, source: stored.phoneSource } : { e164, source: 'keypad' as const };
-      this.#conversations.save({ ...stored, phone: phone.e164, phoneSource: phone.source, updatedAt: now });
+      this.#conversations.save({ ...stored, transcript, phone: phone.e164, phoneSource: phone.source, updatedAt: now });
       const session: Session = { id: request.sessionId, channel: 'voice', language: stored.language, phone };
       // The team may already have been asked to call back, before the number was known.
       this.#engine.addPhoneToCallbacks(session);
-      const answer = await this.#turn(session, stored.transcript, { note: 'keypad_entered' }, apiKey, this.#workingLine(request.turnId, stored.language, send));
+      const hooks = { ...this.#workingLine(request.turnId, stored.language, send), unheardBefore: nothing };
+      const answer = await this.#turn(session, transcript, { note: 'keypad_entered' }, apiKey, hooks);
       send({ type: 'answer', ...answer });
     });
   }
