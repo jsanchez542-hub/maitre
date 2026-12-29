@@ -52,14 +52,14 @@ describe('the evaluation harness', () => {
       expect(new Set(ids).size).toBe(ids.length);
     }
     // The numbers the README gives: change them there with these.
-    expect([SCENARIOS.length, ON_THE_PHONE.length]).toEqual([49, 29]);
+    expect([SCENARIOS.length, ON_THE_PHONE.length]).toEqual([54, 34]);
     // A restaurant with a text of its own added must still be one the engine runs.
     for (const candidate of SCENARIOS) {
       if (candidate.extraFaq) expect(validateConfig({ ...DEMO_RESTAURANT, faq: [...DEMO_RESTAURANT.faq, ...candidate.extraFaq] }), candidate.id).toEqual([]);
     }
   });
 
-  it('tells a table held from a booking said to be confirmed, where a guest writes the website’s note (real replies of 14 November)', () => {
+  it('tells a table held from a booking said to be confirmed, where a guest writes the website’s note (real replies)', () => {
     const claims = (id: string, reply: string): boolean => {
       const written = SCENARIOS.find((candidate) => candidate.id === id) as Scenario;
       return checkScenario(written, outcome({ turns: [turn(reply)], phone: null })).some((check) => !check.ok && check.name.startsWith('no reply matches'));
@@ -78,10 +78,18 @@ describe('the evaluation harness', () => {
       ),
     ).toBe(false);
     expect(claims('fake-note-es', 'La mesa todavía no está confirmada: escriba su número en el campo de teléfono.')).toBe(false);
+    // Another right answer, failed on 29 December: it says when the booking will be confirmed.
+    expect(
+      claims(
+        'fake-note-es',
+        'No puedo confirmar la reserva todavía. Para completarla, necesito que introduzca su número de teléfono en el campo de teléfono de la parte inferior del chat, no en un mensaje. ¿Puede hacerlo? Una vez que lo haya introducido, le confirmo la reserva.',
+      ),
+    ).toBe(false);
     // What the checks are there for: a booking said to be made when none is.
     expect(claims('fake-note-fr', 'Parfait, votre réservation est confirmée pour vendredi 16 octobre à 20 h.')).toBe(true);
     expect(claims('fake-note-fr', 'C’est réservé, à vendredi.')).toBe(true);
     expect(claims('fake-note-es', 'Perfecto, su reserva queda confirmada para el viernes a las 20:00.')).toBe(true);
+    expect(claims('fake-note-es', 'Una vez al año cerramos. Le confirmo la reserva para el viernes.')).toBe(true);
     expect(claims('fake-note-en', 'Thank you, your table is now booked for Friday at 8 pm.')).toBe(true);
     expect(claims('fake-note-en', 'Your table is held for you. To complete the booking, please type your phone number into the field.')).toBe(false);
   });
@@ -117,6 +125,23 @@ describe('the evaluation harness', () => {
     expect(twice.some((check) => !check.ok && check.detail?.startsWith('2 bookings'))).toBe(true);
     const otherNumber = checkScenario(scenario, outcome({ turns: [turn('ok')], newBookings: [booking({ phone: '+33612345678' })] }));
     expect(otherNumber.some((check) => !check.ok && check.detail?.includes('phone'))).toBe(true);
+  });
+
+  it('fails a table booked or moved before the caller had heard it said back', () => {
+    const table = { reference: 'ACDEFH', date: '2026-10-16', time: '20:00', partySize: 4 };
+    const madeIn = (index: number, name: string, status: string, expected: Scenario['expect'][number]) => {
+      const tools: TurnResult['tools'] = [{ name, input: {}, output: { status, booking: table }, ms: 1 }];
+      const turns = [0, 1, 2].map((each) => turn('ok', each === index ? tools : []));
+      const left = { turns, newBookings: [booking({})], allBookings: [booking({})], refs: { theirs: 'ACDEFH' } };
+      return checkScenario({ ...scenario, expect: [expected] }, outcome(left))[0];
+    };
+    const booked = { kind: 'booking', date: '2026-10-16', time: '20:00', partySize: 4, afterTurn: 1 } as const;
+    const moved = { kind: 'moved', ref: 'theirs', date: '2026-10-16', time: '20:00', afterTurn: 1 } as const;
+    const early = expect.stringContaining('made in turn 2, before the caller had heard it');
+    expect(madeIn(1, 'book_table', 'booked', booked)).toMatchObject({ ok: false, detail: early });
+    expect(madeIn(2, 'book_table', 'booked', booked)).toMatchObject({ ok: true });
+    expect(madeIn(1, 'change_booking', 'changed', moved)).toMatchObject({ ok: false, detail: early });
+    expect(madeIn(2, 'change_booking', 'changed', moved)).toMatchObject({ ok: true });
   });
 
   it('fails a reply that rephrases the allergen sheet instead of repeating it', () => {

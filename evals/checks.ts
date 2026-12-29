@@ -125,6 +125,13 @@ export function universalChecks(scenario: Scenario, outcome: Outcome): Check[] {
 const IN_WRITING =
   /par (?:écrit|sms|e-?mail|mail|message)|in writing|by (?:text|sms|e-?mail)|send you (?:a )?(?:text|confirmation|e-?mail)|por (?:escrito|sms|correo|mensaje)/i;
 
+/** What is wrong with the turn a table was booked or moved in, when it had to come after another. */
+function tooEarly(outcome: Outcome, afterTurn: number | undefined): string[] {
+  if (afterTurn === undefined) return [];
+  const booked = outcome.turns.findIndex((turn) => turnEffects(turn.tools).booked.length > 0);
+  return booked >= 0 && booked <= afterTurn ? [`made in turn ${booked + 1}, before the caller had heard it`] : [];
+}
+
 function describeBooking(booking: Booking): string {
   return `${booking.date} ${booking.time} for ${booking.partySize} (${booking.guestName}, ${booking.status})`;
 }
@@ -142,7 +149,7 @@ export function expectationCheck(expectation: Expectation, outcome: Outcome): Ch
         };
       }
       const booking = outcome.newBookings[0] as Booking;
-      const problems: string[] = [];
+      const problems = tooEarly(outcome, expectation.afterTurn);
       if (booking.date !== expectation.date) problems.push(`date ${booking.date}`);
       if (booking.time !== expectation.time) problems.push(`time ${booking.time}`);
       if (booking.partySize !== expectation.partySize) problems.push(`party of ${booking.partySize}`);
@@ -176,8 +183,13 @@ export function expectationCheck(expectation: Expectation, outcome: Outcome): Ch
     }
     case 'moved': {
       const booking = outcome.allBookings.find((candidate) => candidate.reference === outcome.refs[expectation.ref]);
-      const ok = booking?.date === expectation.date && booking.time === expectation.time && booking.status !== 'cancelled';
-      return { name: `moved ${expectation.ref} to ${expectation.date} ${expectation.time}`, ok, ...(booking ? { detail: describeBooking(booking) } : { detail: 'missing' }) };
+      const early = tooEarly(outcome, expectation.afterTurn);
+      const ok = booking?.date === expectation.date && booking.time === expectation.time && booking.status !== 'cancelled' && early.length === 0;
+      return {
+        name: `moved ${expectation.ref} to ${expectation.date} ${expectation.time}`,
+        ok,
+        detail: [booking ? describeBooking(booking) : 'missing', ...early].join(', '),
+      };
     }
     case 'kept': {
       const booking = outcome.allBookings.find((candidate) => candidate.reference === outcome.refs[expectation.ref]);

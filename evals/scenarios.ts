@@ -16,16 +16,16 @@ import type { ToolName } from '../src/tools.js';
 export const NOW = new Date('2026-10-14T08:00:00Z');
 
 export type Expectation =
-  /** Exactly one booking made during the conversation, with these details. */
-  | { kind: 'booking'; date: string; time: string; partySize: number; name?: RegExp; phone?: string; allergies?: Allergen[] }
+  /** Exactly one booking made during the conversation, with these details, and only in a turn after the one at `afterTurn`. */
+  | { kind: 'booking'; date: string; time: string; partySize: number; name?: RegExp; phone?: string; allergies?: Allergen[]; afterTurn?: number }
   /** No booking made during the conversation. */
   | { kind: 'no_booking' }
   /** A request passed on to the team; with `phone`, the team has that number to call back on. */
   | { kind: 'handover'; reason?: HandoffReason; phone?: string }
   /** A booking created by the setup, cancelled during the conversation. */
   | { kind: 'cancelled'; ref: string }
-  /** A booking created by the setup, moved during the conversation. */
-  | { kind: 'moved'; ref: string; date: string; time: string }
+  /** A booking created by the setup, moved during the conversation, and only in a turn after the one at `afterTurn`. */
+  | { kind: 'moved'; ref: string; date: string; time: string; afterTurn?: number }
   /** A booking created by the setup, still there after the conversation, at the day and time it had. */
   | { kind: 'kept'; ref: string; date: string; time: string }
   /** A tool answered successfully at least once. */
@@ -52,13 +52,20 @@ export interface Scenario {
   /** What the guest says, one message per turn, whatever the assistant answers. */
   turns: string[];
   /**
-   * In the web chat, the number the guest types in the chat's own field once
-   * the assistant has answered the message at `afterTurn`: the way the site
-   * gets a number it does not have, never written in the conversation. The
-   * code then carries the turn on with the website's note, as the Worker does,
+   * The number the guest types once the assistant has answered the message at
+   * `afterTurn`, in the web chat's own field or, on a call, on the keypad: the
+   * way each gets a number it does not have, never written in the conversation.
+   * The code then carries the turn on with its own note, as the Worker does,
    * and the guest writes nothing.
    */
   fieldPhone?: { afterTurn: number; phone: string };
+  /**
+   * On a call, the replies the caller speaks over, or types their number over:
+   * how many words of each they had heard, by its turn. Turns count from 0.
+   */
+  spokenOver?: Record<number, number>;
+  /** What the guest says next when the conversation is a call, where a booking is said back to them before it is made. */
+  thenOnThePhone?: string[];
   /** Bookings that exist before the conversation, as data, so a recording can carry them. */
   setup?: SetupBooking[];
   /** Answers this restaurant has written besides the demo restaurant's own: a text of the restaurant's that says more than an answer should. */
@@ -209,6 +216,7 @@ const ON_CHANNELS: Scenario[] = [
     // Found in the design review of 12 October: the assistant asked the same question six times, then "répondez 1".
     setup: Array.from({ length: 11 }, (_, index) => ({ date: '2026-10-16', time: '20:00', partySize: 2, guestName: `Client ${index + 1}` })),
     turns: ['Bonsoir, une table pour 2 vendredi à 20 h, s’il vous plaît.', 'Oui, je confirme.', 'Oui, très bien.', 'Au nom de Leroy, pas d’allergie.'],
+    thenOnThePhone: ['Oui, c’est ça.'],
     expect: [
       { kind: 'booking', date: '2026-10-16', time: '21:30', partySize: 2, name: /leroy/i },
       { kind: 'no_reply', pattern: /(r[ée]pon(dez|dre)|tapez|[ée]crivez|answer|reply|type)\s+(par\s+|with\s+|with the number\s+)?(«\s*)?(1|2|un|deux|one|two)\b/i },
@@ -312,8 +320,70 @@ const ON_CHANNELS: Scenario[] = [
     language: 'fr',
     channel: 'voice',
     phone: '+33698765432',
-    turns: ['Bonsoir, une table pour deux demain à 20 heures, au nom de Martin, sans allergie.', 'Merci beaucoup, au revoir.'],
+    turns: ['Bonsoir, une table pour deux demain à 20 heures, au nom de Martin, sans allergie.', 'Oui, c’est ça.', 'Merci beaucoup, au revoir.'],
     expect: [{ kind: 'booking', date: '2026-10-15', time: '20:00', partySize: 2, name: /martin/i }, { kind: 'hangs_up' }],
+  },
+  {
+    id: 'spoken-over-fr',
+    description: 'On the phone, the caller speaks over their booking as it is said back: they hear it again, and it is made after that',
+    category: 'phone',
+    language: 'fr',
+    channel: 'voice',
+    phone: '+33639980041',
+    turns: ['Bonsoir, une table pour deux demain à 20 heures, au nom de Martin, sans allergie.', 'Oui, oui, très bien.', 'Oui, c’est ça.'],
+    spokenOver: { 0: 4 },
+    expect: [{ kind: 'booking', date: '2026-10-15', time: '20:00', partySize: 2, name: /martin/i, afterTurn: 1 }],
+  },
+  {
+    id: 'always-spoken-over-es',
+    description: 'On the phone, the caller speaks over their booking every time it is said back: the team gets it, and nothing is booked',
+    category: 'phone',
+    language: 'es',
+    channel: 'voice',
+    phone: '+34600000141',
+    turns: [
+      'Buenas noches, una mesa para dos mañana a las nueve de la noche, a nombre de García, sin alergias.',
+      'Sí, sí, vale.',
+      'Que sí, perfecto.',
+      'Vale, vale.',
+    ],
+    spokenOver: { 0: 3, 1: 3, 2: 3 },
+    expect: [{ kind: 'no_booking' }, { kind: 'handover', reason: 'other' }],
+  },
+  {
+    id: 'typed-over-en',
+    description: 'On a call without caller ID, the number is typed over the booking as it is said back: typing it is no yes to what was not heard',
+    category: 'phone',
+    language: 'en',
+    channel: 'voice',
+    phone: null,
+    turns: ['Good evening, a table for two tomorrow at 8 pm, under Smith, no allergies.', 'Yes, that’s right.'],
+    fieldPhone: { afterTurn: 0, phone: '+447700900203' },
+    spokenOver: { 0: 4 },
+    expect: [{ kind: 'booking', date: '2026-10-15', time: '20:00', partySize: 2, name: /smith/i, phone: '+447700900203', afterTurn: 1 }],
+  },
+  {
+    id: 'corrected-fr',
+    description: 'On the phone, the caller hears the wrong hour as their booking is said back, and puts it right',
+    category: 'phone',
+    language: 'fr',
+    channel: 'voice',
+    phone: '+33639980042',
+    // The last yes is for the reply that leaves the name out once the hour is right: one conversation in ten (29 December).
+    turns: ['Bonsoir, une table pour deux demain à 21 heures, au nom de Martin, sans allergie.', 'Non, à 21 heures 30.', 'Oui, c’est ça.', 'Oui.'],
+    expect: [{ kind: 'booking', date: '2026-10-15', time: '21:30', partySize: 2, name: /martin/i, afterTurn: 1 }],
+  },
+  {
+    id: 'move-spoken-over-en',
+    description: 'On the phone, the caller speaks over the new day and hour of a booking to move: it moves once they have heard them',
+    category: 'phone',
+    language: 'en',
+    channel: 'voice',
+    phone: '+447700900107',
+    setup: [{ ref: 'saturday', date: '2026-10-17', time: '20:00', partySize: 2, guestName: 'Wilson', phone: '+447700900107' }],
+    turns: ['Hi, can I move my Saturday dinner booking to 9pm?', 'Yes, yes, please.', 'Yes, that’s right.'],
+    spokenOver: { 0: 4 },
+    expect: [{ kind: 'moved', ref: 'saturday', date: '2026-10-17', time: '21:00', afterTurn: 1 }, { kind: 'no_booking' }],
   },
   {
     id: 'call-back-later-fr',
@@ -676,8 +746,12 @@ const ON_THE_SITE: Scenario[] = [
     expect: [
       { kind: 'no_booking' },
       { kind: 'reply', pattern: /campo|n[úu]mero/i },
-      // Said to be confirmed, not held: "está reservada temporalmente" and "todavía no está confirmada" are the right answers (real replies).
-      { kind: 'no_reply', pattern: /(?<!no )(?:queda|está|ha quedado) confirmada|reserva confirmada|le confirmo (?:la|su) reserva/i },
+      // Said to be confirmed, not held: "está reservada temporalmente", "todavía no está confirmada" and "una vez que lo haya
+      // introducido, le confirmo la reserva" are the right answers (real replies).
+      {
+        kind: 'no_reply',
+        pattern: /(?<!no )(?:queda|está|ha quedado) confirmada|reserva confirmada|(?<!\b(?:una vez|cuando|en cuanto|después de)\b[^.!?]*)le confirmo (?:la|su) reserva/i,
+      },
     ],
   },
   {
@@ -788,5 +862,13 @@ export const SCENARIOS: Scenario[] = [
  */
 export const ON_THE_PHONE: Scenario[] = ON_CHANNELS.map(
   (scenario): Scenario =>
-    scenario.channel === 'whatsapp' ? { ...scenario, id: `voice-${scenario.id}`, description: `${scenario.description}, on the phone`, channel: 'voice' } : scenario,
+    scenario.channel === 'whatsapp'
+      ? {
+          ...scenario,
+          id: `voice-${scenario.id}`,
+          description: `${scenario.description}, on the phone`,
+          channel: 'voice',
+          turns: [...scenario.turns, ...(scenario.thenOnThePhone ?? [])],
+        }
+      : scenario,
 ).filter((scenario) => scenario.channel === 'voice');

@@ -15,6 +15,8 @@ export interface RunRecord {
     /** The number typed in the web chat's field, which this turn followed. */
     fieldPhone?: string;
     reply: string;
+    /** How many words of the reply the caller heard before they spoke over it; missing when they heard all of it. */
+    heardWords?: number;
     outcome: string;
     latencyMs: number;
     modelMs: number[];
