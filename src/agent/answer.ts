@@ -2,11 +2,11 @@ import { comparable } from './guards.js';
 
 /**
  * Whether an answer leaves open what the caller was just told: they did not
- * hear it, do not agree with it, need a moment, or ask something back. It knows
- * the ways of not agreeing and lets the rest pass, never the other way round:
- * recognition writes "oui, c'est ça" as "We c'est sa.", and whoever said that
- * would be asked again and end with the team instead of a table. What it takes
- * for a doubt and was none costs one more question.
+ * hear it, do not agree with it or need a moment. It knows the ways of not
+ * agreeing and lets the rest pass, never the other way round: recognition
+ * writes "oui, c'est ça" as "We c'est sa.", and whoever said that would be
+ * asked again and end with the team instead of a table. What it takes for a
+ * doubt and was none costs one more question.
  */
 export function leavesOpen(answer: string): boolean {
   const words = wordsIn(answer);
@@ -14,10 +14,7 @@ export function leavesOpen(answer: string): boolean {
   const sinceMissed = said.split(MISSED).slice(1).at(-1);
   if (WRONG.test(said) || (sinceMissed !== undefined && !YES.test(sinceMissed))) return true;
   const first = words.find((word) => !BEFORE_THE_ANSWER.has(word));
-  if (first !== undefined && NO.has(first)) return true;
-  // The question mark is a help and no more: recognition leaves it out in French.
-  const asksBack = first === undefined || QUESTION.test(first) || answer.trimEnd().endsWith('?');
-  return asksBack && !YES.test(said);
+  return first === undefined ? !YES.test(said) : NO.has(first);
 }
 
 export function wordsIn(text: string): string[] {
@@ -63,18 +60,21 @@ const MISSED = anyOf(
   String.raw`(?:entend(?:s|ez)?|comprends)(?: \p{L}+)? (?:pas|mal|rien|plus)`,
   'm entend(?:s|ez)',
   'redi(?:re|tes)',
+  'comment ça',
   '(?<!comme |c est ce que )vous (?:avez dit|dites|disiez)',
   'attend(?:ez|s)',
   'patientez',
   'quittez pas',
   String.raw`(?:${NOT}|cannot|hardly|barely)(?: \p{L}+)? (?:hear|heard|catch|get|understand)`,
   String.raw`(?:say|come|tell me)(?: \p{L}+)? again`,
+  'what was that',
   'did you say',
   'you hear',
   '(?<!can t )wait',
   'h(?:old|ang) on',
   String.raw`no(?: \p{L}+){0,2} (?:oigo|oye|oído|oí|entend\p{L}+|entiend\p{L}+)`,
   String.raw`(?:oigo|oye)(?: \p{L}+)? mal`,
+  'cómo dice',
   'ha dicho',
   'otra vez',
   'esper[ae]',
@@ -85,20 +85,18 @@ const MISSED = anyOf(
 
 const YES = anyOf(
   'oui|ouais|voilà|exact|exactement|parfait|d accord|c est (?:bien )?(?:ça|sa)|c est bon',
-  'yes|yeah|yep|correct|perfect|that s (?:right|it|fine)|all right|uh huh|mm hmm|mhmm?',
-  'sí|vale|claro|exacto|correcto|perfecto|eso es|de acuerdo|cómo no|qué b(?:ien|ueno)',
+  'yes|yeah|yep|correct|perfect|that s (?:right|it|fine)|all right|uh huh|mm hmm',
+  'sí|vale|claro|exacto|correcto|perfecto|eso es|de acuerdo',
   'ok|okay',
 );
 
 const NO: ReadonlySet<string> = new Set(['non', 'nan', 'no', 'nope', 'nah', 'nuh']);
 
-/** What an answer that asks something back begins with. */
-const QUESTION = /^(?:comment|quoi|quel(?:le)?s?|quand|qui|où|combien|what|when|who|which|where|how|qué|cómo|cuál|cuándo|cuánt[oa]s?|quién|dónde)$/u;
-
-/** Words that answer nothing: hesitations, apologies and what leads to the word that does. */
+/** Words that answer nothing on their own: "Pardon ?", "Euh…", and what leads to the word that does. */
 const BEFORE_THE_ANSWER: ReadonlySet<string> = new Set([
   ...['euh', 'ah', 'oh', 'eh', 'hein', 'hm', 'hmm', 'hum', 'mm', 'uh', 'um', 'er', 'huh', 'ay'],
   ...['ben', 'bah', 'bon', 'mais', 'et', 'alors', 'en', 'fait', 'well', 'but', 'and', 'so', 'actually', 'pues', 'pero', 'y'],
+  ...['comment', 'quoi', 'what', 'cómo', 'qué'],
   ...['pardon', 'excusez', 'moi', 'désolé', 'désolée', 'sorry', 'excuse', 'me', 'perdón', 'perdona', 'perdone', 'disculpa', 'disculpe'],
-  ...['c', 'est', 'à', 'pour', 'for', 'at', 'a', 'para', 'de'],
+  ...['c', 'est', 'pour', 'for'],
 ]);
