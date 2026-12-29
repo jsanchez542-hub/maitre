@@ -1,5 +1,6 @@
 import type { Allergen } from '../allergens.js';
-import type { Messages } from './types.js';
+import { capitalized, joined, listed } from './phrase.js';
+import type { BookingDetails, Messages } from './types.js';
 
 // British English: the restaurant is in France and most English-speaking guests are European.
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const;
@@ -38,6 +39,22 @@ const ALLERGEN_NAMES: Record<Allergen, string> = {
 // Without quotation marks, models "correct" a dish name into "the chocolate mousse",
 // and a sentence that must be repeated word for word no longer is.
 const quoted = (dish: string): string => `“${dish}”`;
+
+function bookingInWords({ partySize, date, time, name, allergies = [], notes }: BookingDetails, brief = false): string {
+  const people = partySize !== undefined && `${partySize} ${partySize === 1 ? 'person' : 'people'}`;
+  const when = joined([date && (brief ? date : `on ${date}`), time && `at ${time}`], ' ');
+  const table = people && when ? `a table for ${people} ${when}` : people ? `for ${people}` : when;
+  const allergic = listed(allergies.map((allergen) => ALLERGEN_NAMES[allergen]), 'and');
+  return joined(
+    [
+      brief ? joined([people, when], ', ') : table,
+      name && `under the name ${name}`,
+      allergic && `${brief ? 'allergy' : 'with an allergy'} to ${allergic}`,
+      notes && `${brief ? 'request' : 'with this request'}: ${notes}`,
+    ],
+    ', ',
+  );
+}
 
 export const en: Messages = {
   date({ weekday, day, month, year }) {
@@ -106,6 +123,21 @@ export const en: Messages = {
     return channel === 'voice'
       ? 'To confirm the booking, please type your phone number on the keypad, then press the hash key.'
       : 'To confirm the booking, please enter your phone number in the phone number field at the bottom of the chat.';
+  },
+  sayBack(booking, { waitsFor, again }) {
+    const details = capitalized(bookingInWords(booking, again));
+    const number = 'type your phone number on the keypad, then press the hash key.';
+    if (again) return waitsFor === 'yes' ? `${details}?` : `${details}? If so, ${number}`;
+    return waitsFor === 'yes' ? `${details}, is that right?` : `${details}. If that is right, ${number}`;
+  },
+  bookingUnconfirmed(moving) {
+    return moving
+      ? 'I could not confirm the details of the change with you, so your booking stays as it was. The team will call you back to finish it.'
+      : 'I could not confirm the details of the booking with you, so nothing is booked yet. The team will call you back to finish it.';
+  },
+  bookingToConfirm(booking, reference) {
+    const what = reference ? `Change to booking ${reference} to confirm` : 'Booking to confirm';
+    return `${what}: the guest did not agree to all of the details on the phone. ${capitalized(bookingInWords(booking))}.`;
   },
   callEnding(reason) {
     return {

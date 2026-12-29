@@ -369,7 +369,8 @@ type Check =
 
 const NAME_MAX = 80;
 const NOTES_MAX = 500;
-const SUMMARY_MAX = 500;
+/** The most a request to the team says, in characters. */
+export const SUMMARY_MAX = 500;
 const ALTERNATIVE_DAYS = 14;
 const HISTORY_LENGTH = 20;
 /** How long past its time a party still at its table keeps it, at most: after that, the staff forgot to see it off. */
@@ -432,6 +433,32 @@ function staffAllergies(values: readonly string[], problems: string[]): Allergen
     else if (!allergies.includes(allergen)) allergies.push(allergen);
   }
   return allergies;
+}
+
+/** What a booking says besides its table, tidied, or what is wrong with it. */
+export function checkedRequest(request: BookRequest): { guestName: string; notes?: string; allergies: Allergen[] } | { problems: string[] } {
+  const problems: string[] = [];
+  const guestName = cleanText(request.guestName, NAME_MAX);
+  if (!guestName) problems.push(`guestName must be 1 to ${NAME_MAX} characters of plain text`);
+  let notes: string | undefined;
+  const blankNotes = typeof request.notes === 'string' && request.notes.trim() === '';
+  if (request.notes !== undefined && !blankNotes) {
+    notes = cleanText(request.notes, NOTES_MAX);
+    if (!notes) problems.push(`notes must be at most ${NOTES_MAX} characters of plain text`);
+  }
+  const allergies: Allergen[] = [];
+  if (request.allergies !== undefined && !Array.isArray(request.allergies)) {
+    problems.push('allergies must be a list');
+  } else {
+    for (const allergen of request.allergies ?? []) {
+      if (!isAllergen(allergen)) problems.push(`unknown allergen "${String(allergen).slice(0, 40)}"`);
+      else if (!allergies.includes(allergen)) allergies.push(allergen);
+    }
+  }
+  if (typeof request.holdId !== 'string' || request.holdId === '' || request.holdId.length > 100) {
+    problems.push('holdId is missing');
+  }
+  return problems.length > 0 || !guestName ? { problems } : { guestName, ...(notes ? { notes } : {}), allergies };
 }
 
 /** "k7q f3m" and "K7Q-F3M" both mean K7QF3M. Anything else is not a reference. */
@@ -554,30 +581,22 @@ export class BookingEngine {
     });
   }
 
+  /** What a table is set aside for, while it is. */
+  held(session: Session, holdId: unknown): { date: PlainDate; time: PlainTime; partySize: number } | undefined {
+    if (typeof holdId !== 'string') return undefined;
+    const clock = this.#clock();
+    return this.#store.transaction((tx) => {
+      const hold = tx.hold(holdId);
+      if (!hold || hold.sessionId !== session.id || hold.expiresAt <= clock.nowMs) return undefined;
+      return { date: hold.date, time: hold.time, partySize: hold.partySize };
+    });
+  }
+
   /** Turns a held table into a booking. Asking twice with the same hold books once. */
   book(session: Session, request: BookRequest): BookResult {
-    const problems: string[] = [];
-    const guestName = cleanText(request.guestName, NAME_MAX);
-    if (!guestName) problems.push(`guestName must be 1 to ${NAME_MAX} characters of plain text`);
-    let notes: string | undefined;
-    const blankNotes = typeof request.notes === 'string' && request.notes.trim() === '';
-    if (request.notes !== undefined && !blankNotes) {
-      notes = cleanText(request.notes, NOTES_MAX);
-      if (!notes) problems.push(`notes must be at most ${NOTES_MAX} characters of plain text`);
-    }
-    const allergies: Allergen[] = [];
-    if (request.allergies !== undefined && !Array.isArray(request.allergies)) {
-      problems.push('allergies must be a list');
-    } else {
-      for (const allergen of request.allergies ?? []) {
-        if (!isAllergen(allergen)) problems.push(`unknown allergen "${String(allergen).slice(0, 40)}"`);
-        else if (!allergies.includes(allergen)) allergies.push(allergen);
-      }
-    }
-    if (typeof request.holdId !== 'string' || request.holdId === '' || request.holdId.length > 100) {
-      problems.push('holdId is missing');
-    }
-    if (problems.length > 0 || !guestName) return { status: 'invalid', problems };
+    const asked = checkedRequest(request);
+    if ('problems' in asked) return { status: 'invalid', problems: asked.problems };
+    const { guestName, notes, allergies } = asked;
     const phone = session.phone;
     if (!phone || !isE164(phone.e164)) return { status: 'phone_required' };
     const clock = this.#clock();

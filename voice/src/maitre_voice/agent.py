@@ -375,9 +375,11 @@ class PhoneCall:
         turn_id = new_turn_id()
 
         async def words():
+            # The session reads this once the reply before it has ended: only then is it known how much was heard.
+            heard, unheard = self._state.heard_of_last_reply()
             self._state.last_turn = turn_id
             try:
-                async for event in self._line.keypad(turn_id, digits):
+                async for event in self._line.keypad(turn_id, digits, heard, unheard):
                     if isinstance(event, Working):
                         self._state.working_lines.append(event.say)
                         yield f"{event.say} "

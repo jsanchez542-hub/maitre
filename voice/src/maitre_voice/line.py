@@ -152,15 +152,13 @@ class Line:
     def turn(self, turn_id: str, message: str, language: str, heard: str | None = None, unheard: str | None = None) -> AsyncIterator[Event]:
         """A turn of the caller's. `heard`: the part of the last reply they heard, when they cut it short;
         `unheard`: the last turn's id, when they heard none of its reply."""
-        body: dict[str, Any] = {"turnId": turn_id, "message": message, "language": language}
-        if heard:
-            body["heard"] = heard
-        if unheard:
-            body["unheard"] = unheard
-        return self._stream("turns", body)
+        body = {"turnId": turn_id, "message": message, "language": language}
+        return self._stream("turns", {**body, **_last_reply_heard(heard, unheard)})
 
-    def keypad(self, turn_id: str, digits: str) -> AsyncIterator[Event]:
-        return self._stream("keypad", {"turnId": turn_id, "digits": digits})
+    def keypad(self, turn_id: str, digits: str, heard: str | None = None, unheard: str | None = None) -> AsyncIterator[Event]:
+        """The number the caller typed, with what they heard of the last reply, as in a turn: a caller who typed it over
+        a booking being read to them has agreed to nothing they did not hear."""
+        return self._stream("keypad", {"turnId": turn_id, "digits": digits, **_last_reply_heard(heard, unheard)})
 
     async def usage(self, seconds: float) -> Usage:
         answer = await self._post_json("usage", {"seconds": round(seconds, 1)})
@@ -221,6 +219,10 @@ async def _json_or_none(response: aiohttp.ClientResponse) -> dict[str, Any] | No
         return await response.json(content_type=None)
     except (aiohttp.ContentTypeError, json.JSONDecodeError, ValueError):
         return None
+
+
+def _last_reply_heard(heard: str | None, unheard: str | None) -> dict[str, str]:
+    return {**({"heard": heard} if heard else {}), **({"unheard": unheard} if unheard else {})}
 
 
 def _code(payload: Any) -> str | None:

@@ -46,6 +46,9 @@
     // ended a call in 0.77 s where "fastest now" routing took 1.13 s). One provider keeps the prompt
     // cache, which a provider that changes from call to call loses. Anthropic only if both EU ones fail.
     "MODEL": "anthropic/claude-haiku-5.5@google-vertex/europe,amazon-bedrock/eu-west-1,anthropic",
+    // On the phone no table is booked or moved before the caller has heard its details and answered
+    // (src/agent/say-back.ts). "off" leaves it to the model, as before that rule.
+    "PHONE_READ_BACK": "on",
     "RESTAURANT_IDS": "demo",
     // The public demo's limits. A conversation costs about $0.002, so a dollar a day is some
     // 500 conversations; past a limit the demo pauses and says so. Its own OpenRouter key

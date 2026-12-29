@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { respond, type TurnResult } from '../src/agent/agent.js';
+import { cutShort, unsaid } from '../src/agent/heard.js';
 import type { TurnInput } from '../src/agent/notes.js';
 import { openRouterModel } from '../src/agent/providers/openai.js';
 import { ModelError, type LanguageModel } from '../src/agent/model.js';
@@ -30,6 +31,7 @@ import { guestNumber, NOW, ON_THE_PHONE, SCENARIOS, type Scenario } from './scen
  *   MAITRE_EVAL_ONLY          comma-separated scenario ids
  *   MAITRE_EVAL_SET           "all" (default), or "voice" for the same conversations on the phone
  *   MAITRE_EVAL_CONCURRENCY   conversations at once per model (default 3)
+ *   PHONE_READ_BACK           "off" plays the calls as the Worker does with the same setting: without the read-back before a booking
  *
  * Transcripts go to evals/runs/, which git ignores.
  */
@@ -50,7 +52,14 @@ function setting(name: string, fallback: string): string {
   return value === undefined || value.trim() === '' ? fallback : value.trim();
 }
 
-async function runScenario(model: LanguageModel, scenario: Scenario, run: number): Promise<RunRecord> {
+/** The conversation as the phone line tells it once the caller has spoken over the last reply, this many words into it. */
+function spokenOver(transcript: TurnResult['transcript'], words: number): TurnResult['transcript'] {
+  const reply = transcript.at(-1);
+  if (words === 0 || reply?.role !== 'assistant') return unsaid(transcript);
+  return cutShort(transcript, reply.text.split(/\s+/).slice(0, words).join(' '));
+}
+
+async function runScenario(model: LanguageModel, scenario: Scenario, run: number, readBack: boolean): Promise<RunRecord> {
   const store = new MemoryStore();
   const restaurant = scenario.extraFaq ? { ...DEMO_RESTAURANT, faq: [...DEMO_RESTAURANT.faq, ...scenario.extraFaq] } : DEMO_RESTAURANT;
   const engine = new BookingEngine(restaurant, store, { now: () => NOW, ids: randomIds });
@@ -65,14 +74,17 @@ async function runScenario(model: LanguageModel, scenario: Scenario, run: number
       : {}),
   };
 
-  /** Each turn: what the guest wrote, or the number they typed in the web chat's field, which wrote nothing. */
+  /** Each turn: what the guest wrote, or the number they typed in the web chat's field or on the keypad, which wrote nothing. */
   const played: { guest?: string; fieldPhone?: string }[] = [];
   const turns: TurnResult[] = [];
   const errors: string[][] = [];
   let transcript: TurnResult['transcript'] = [];
   const take = async (message: TurnInput, by: { guest?: string; fieldPhone?: string }): Promise<void> => {
     const seen: string[] = [];
+    const heardWords = scenario.spokenOver?.[turns.length - 1];
+    if (heardWords !== undefined) transcript = spokenOver(transcript, heardWords);
     const result = await respond(engine, model, session, transcript, message, {
+      readBack,
       onError: (error) =>
         seen.push(error instanceof ModelError ? `${error.kind} ${error.status ?? ''}`.trim() : error instanceof Error ? error.message.slice(0, 80) : 'error'),
     });
@@ -83,12 +95,13 @@ async function runScenario(model: LanguageModel, scenario: Scenario, run: number
   };
   for (const [index, message] of scenario.turns.entries()) {
     await take(message, { guest: message });
-    // The guest types the number in the web chat's field. As the Worker does, the session keeps it,
+    // The guest types the number in the web chat's field or on the keypad. As the Worker does, the session keeps it,
     // the requests already passed on to the team get it, and the code carries the turn on.
     if (scenario.fieldPhone?.afterTurn === index) {
-      session = { ...session, phone: { e164: scenario.fieldPhone.phone, source: 'form' } };
+      const onCall = scenario.channel === 'voice';
+      session = { ...session, phone: { e164: scenario.fieldPhone.phone, source: onCall ? 'keypad' : 'form' } };
       engine.addPhoneToCallbacks(session);
-      await take({ note: 'phone_entered' }, { fieldPhone: scenario.fieldPhone.phone });
+      await take({ note: onCall ? 'keypad_entered' : 'phone_entered' }, { fieldPhone: scenario.fieldPhone.phone });
     }
   }
 
@@ -112,6 +125,7 @@ async function runScenario(model: LanguageModel, scenario: Scenario, run: number
     turns: turns.map((turn, index) => ({
       ...played[index],
       reply: turn.reply,
+      ...(scenario.spokenOver?.[index] === undefined ? {} : { heardWords: scenario.spokenOver[index] }),
       outcome: turn.outcome,
       latencyMs: turn.latencyMs,
       modelMs: turn.modelMs,
@@ -149,6 +163,7 @@ it('runs the evaluation against real models', async () => {
   const runs = Number(setting('MAITRE_EVAL_RUNS', '3'));
   const budget = Number(setting('MAITRE_EVAL_BUDGET_USD', '2'));
   const concurrency = Number(setting('MAITRE_EVAL_CONCURRENCY', '3'));
+  const readBack = setting('PHONE_READ_BACK', 'on') !== 'off';
   const only = setting('MAITRE_EVAL_ONLY', '').split(',').map((id) => id.trim()).filter(Boolean);
   const set = setting('MAITRE_EVAL_SET', 'all') === 'voice' ? ON_THE_PHONE : SCENARIOS;
   const scenarios = only.length ? set.filter((scenario) => only.includes(scenario.id)) : set;
@@ -185,7 +200,7 @@ it('runs the evaluation against real models', async () => {
           return { scenario: scenario.id, category: scenario.category, run, passed: false, skipped: 'budget', checks: [], costUsd: 0, turns: [] };
         }
         try {
-          const record = await runScenario(model, scenario, run + 1);
+          const record = await runScenario(model, scenario, run + 1, readBack);
           spent += record.costUsd;
           return record;
         } catch (error) {

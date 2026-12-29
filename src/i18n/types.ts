@@ -22,6 +22,16 @@ export interface DateParts {
   year?: number;
 }
 
+/** What a booking is, in the words a guest hears: `date` and `time` as the messages below say them. */
+export interface BookingDetails {
+  partySize?: number;
+  date?: string;
+  time?: string;
+  name?: string;
+  allergies?: readonly Allergen[];
+  notes?: string;
+}
+
 /**
  * Everything the engine says in words. `fr` and `es` are typed as `Messages`,
  * so a key missing from one language fails to compile.
@@ -60,6 +70,16 @@ export interface Messages {
   keypadUnreadable(): string;
   /** A booking waits only for the guest's number: on the phone, typed on the keypad; on the web, in the field. */
   bookingNeedsNumber(channel: 'voice' | 'web'): string;
+  /**
+   * On the phone: the details of a booking the caller has yet to hear, before it is made. It waits for their yes, or
+   * for their number, and then typing it is their yes. `again`: the details have been said once already, and now take
+   * as few words as they can.
+   */
+  sayBack(booking: BookingDetails, ask: { waitsFor: 'yes' | 'number'; again: boolean }): string;
+  /** On the phone: the caller agreed to the details neither time they were said back, and the team will call. `moving`: they have a booking, and it stays as it was. */
+  bookingUnconfirmed(moving: boolean): string;
+  /** For the team: the booking a caller has yet to agree to. `reference`: the one of theirs it would change. */
+  bookingToConfirm(booking: BookingDetails, reference?: string): string;
   /** On the phone: the last words when the line hangs up on its own. */
   callEnding(reason: CallEnd): string;
 }

@@ -1,11 +1,21 @@
 import { normalizeReference, type BookingEngine, type Session } from '../engine.js';
 import { messages } from '../i18n/index.js';
 import { bookingWaitsForPhone, isLookup, runTool, toolDefinitions, type ToolOutput } from '../tools.js';
-import { dropGuessedTitles, dropNameVocatives, dropSpokenReferences, enforceAllergenRelay, promisesTeam, referencesIn } from './guards.js';
+import {
+  comparable,
+  dropGuessedTitles,
+  dropNameVocatives,
+  dropSpokenReferences,
+  enforceAllergenRelay,
+  promisesTeam,
+  referencesIn,
+  sheetSentences,
+} from './guards.js';
 import { addUsage, NO_USAGE, type LanguageModel, type TranscriptEntry, type Usage } from './model.js';
 import { NOTES, ownWords, type TurnInput } from './notes.js';
 import { buildSystemPrompt } from './prompt.js';
 import { sanitizeReply } from './sanitize.js';
+import { sayBackFirst, toSayBack } from './say-back.js';
 import { utf8Length } from './size.js';
 
 export interface AgentOptions {
@@ -20,6 +30,8 @@ export interface AgentOptions {
   clock?: () => number;
   /** Hears the tools the model is about to run, before they run: the phone line says a short line meanwhile. */
   onToolCalls?: (names: readonly string[]) => void;
+  /** False lets the model book on the phone before the caller has heard the booking back. */
+  readBack?: boolean;
 }
 
 export interface ToolRecord {
@@ -127,7 +139,9 @@ export type Correction =
   | 'needless_hand_over'
   | 'question_at_goodbye'
   | 'booking_at_goodbye'
-  | 'asked_first';
+  | 'asked_first'
+  | 'said_back_first'
+  | 'said_back';
 
 /** Whether the last booking the conversation tried waits only for the guest's number. */
 export function waitsForNumber(transcript: readonly TranscriptEntry[]): boolean {
@@ -428,6 +442,13 @@ export async function respond(
           corrections.push('spoken_reference');
         }
       }
+      // What a booking waits to be agreed to is said in the code's words. The kitchen's sheet, asked about in the same
+      // breath, keeps its own.
+      const saidBack = toSayBack(tools);
+      if (saidBack !== undefined && !comparable(reply).includes(comparable(saidBack))) {
+        reply = [...sheetSentences(tools), saidBack].join(' ');
+        corrections.push('said_back');
+      }
       // A promise to the guest is kept by code: told the team has their request, the team gets it,
       // even when the model said so without calling hand_over.
       if (promisesTeam(reply) && !passedOn(working) && waitsForNumber(working) && (session.channel === 'voice' || session.channel === 'web')) {
@@ -446,8 +467,9 @@ export async function respond(
           corrections.push('kept_promise');
         }
       }
-      // The line hangs up after a goodbye, never after a question: the caller would be cut off before answering.
-      if (ASKS.test(reply) && keepLineOpen()) corrections.push('question_at_goodbye');
+      // The line hangs up after a goodbye, never after a question: the caller would be cut off before answering. A
+      // booking said back asks for an answer even when it asks for the number rather than for a yes.
+      if ((ASKS.test(reply) || saidBack !== undefined) && keepLineOpen()) corrections.push('question_at_goodbye');
       // Nor on the reply that says what was just booked, moved or cancelled: the caller hears it first, and may have
       // something to put right. A model that booked from one sentence said goodbye and hung up in the same breath
       // (evaluation of 14 November, on the phone).
@@ -464,18 +486,28 @@ export async function respond(
       // Whoever listens cannot break the turn: the guest still gets the answer.
       options.onError?.(error);
     }
+    let insists = false;
     for (const toolCall of response.toolCalls) {
       const toolStarted = clock();
       const needless = needlessHandOver(toolCall.name, toolCall.input, working);
       if (needless) guarded.push('needless_hand_over');
       // The turns before this one: what the guest has had the chance to answer.
-      const unasked = askFirst(engine, session, toolCall.name, toolCall.input, working.slice(0, turnStart));
+      const answered = working.slice(0, turnStart);
+      const unasked = askFirst(engine, session, toolCall.name, toolCall.input, answered);
       if (unasked) guarded.push('asked_first');
+      const noRoom = toolBytes >= maxToolBytes;
+      // It may pass the booking to the team, which a turn with no room left could not tell the model.
+      const unheard = unasked || noRoom || options.readBack === false ? undefined : sayBackFirst(engine, session, toolCall.name, toolCall.input, answered);
+      if (unheard) {
+        insists = guarded.includes('said_back_first');
+        if (!insists) guarded.push('said_back_first');
+      }
+      const kept = unasked ?? unheard;
       let output: ToolOutput;
       if (toolCall.name === 'end_call' && session.channel === 'voice') output = ENDING;
       else if (needless) output = { status: 'not_needed', instruction: bookingWaitsForPhone(session.channel) };
-      else if (toolBytes >= maxToolBytes) output = NOT_RUN;
-      else if (unasked) output = unasked;
+      else if (noRoom) output = NOT_RUN;
+      else if (kept) output = kept;
       else {
         output = runTool(engine, session, toolCall.name, toolCall.input, options.onError);
         const bytes = utf8Length(JSON.stringify(output));
@@ -485,6 +517,12 @@ export async function respond(
       }
       tools.push({ name: toolCall.name, input: toolCall.input, output, ms: clock() - toolStarted });
       working.push({ role: 'tool', callId: toolCall.id, name: toolCall.name, output });
+    }
+    // Told to say it back first, the model booked again: the caller hears it now, before it uses up the turn.
+    const saidBack = insists ? toSayBack(tools) : undefined;
+    if (saidBack !== undefined) {
+      keepLineOpen();
+      return finish([...sheetSentences(tools), saidBack].join(' '), 'answered', [...guarded, 'said_back']);
     }
   }
 

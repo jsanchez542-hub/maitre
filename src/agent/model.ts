@@ -14,7 +14,8 @@ export interface ToolCall {
 
 export type TranscriptEntry =
   | { role: 'user'; text: string }
-  | { role: 'assistant'; text: string; toolCalls: ToolCall[] }
+  /** `cutShort`: on the phone, the caller spoke over this reply, and `text` is as much of it as the line says they heard. */
+  | { role: 'assistant'; text: string; toolCalls: ToolCall[]; cutShort?: true }
   | { role: 'tool'; callId: string; name: string; output: ToolOutput };
 
 export interface Usage {

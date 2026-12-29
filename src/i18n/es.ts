@@ -1,5 +1,6 @@
 import type { Allergen } from '../allergens.js';
-import type { Messages } from './types.js';
+import { capitalized, joined, listed } from './phrase.js';
+import type { BookingDetails, Messages } from './types.js';
 
 const WEEKDAYS = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'] as const;
 const MONTHS = [
@@ -34,6 +35,43 @@ const ALLERGEN_NAMES: Record<Allergen, string> = {
   molluscs: 'moluscos',
 };
 
+/** After "alergia". */
+const ALLERGIC_TO: Record<Allergen, string> = {
+  gluten: 'al gluten',
+  crustaceans: 'a los crustáceos',
+  eggs: 'al huevo',
+  fish: 'al pescado',
+  peanuts: 'a los cacahuetes',
+  soybeans: 'a la soja',
+  milk: 'a la leche',
+  nuts: 'a los frutos de cáscara',
+  celery: 'al apio',
+  mustard: 'a la mostaza',
+  sesame: 'al sésamo',
+  sulphites: 'a los sulfitos',
+  lupin: 'a los altramuces',
+  molluscs: 'a los moluscos',
+};
+
+/** "a la 1:00" but "a las 13:00": the article agrees with the hour. */
+const atTime = (time: string): string => `${time.startsWith('1:') ? 'a la' : 'a las'} ${time}`;
+
+function bookingInWords({ partySize, date, time, name, allergies = [], notes }: BookingDetails, brief = false): string {
+  const people = partySize !== undefined && `${partySize} ${partySize === 1 ? 'persona' : 'personas'}`;
+  const when = joined([date && `el ${date}`, time && atTime(time)], ' ');
+  const table = people && when ? `una mesa para ${people} ${when}` : people ? `para ${people}` : when;
+  const allergic = listed(allergies.map((allergen) => ALLERGIC_TO[allergen]), 'y');
+  return joined(
+    [
+      brief ? joined([people, when], ', ') : table,
+      name && `a nombre de ${name}`,
+      allergic && `${brief ? 'alergia' : 'con alergia'} ${allergic}`,
+      notes && `${brief ? 'petición' : 'con esta petición'}: ${notes}`,
+    ],
+    ', ',
+  );
+}
+
 export const es: Messages = {
   date({ weekday, day, month, year }) {
     const base = `${WEEKDAYS[weekday - 1]} ${day} de ${MONTHS[month - 1]}`;
@@ -43,8 +81,7 @@ export const es: Messages = {
     return `${hours}:${String(minutes).padStart(2, '0')}`;
   },
   dateAtTime(date, time) {
-    // "a la 1:00" but "a las 13:00": the article agrees with the hour.
-    return `${date} ${time.startsWith('1:') ? 'a la' : 'a las'} ${time}`;
+    return `${date} ${atTime(time)}`;
   },
   booking(partySize, date, time) {
     const table = partySize === 1 ? 'una mesa para 1 persona' : `una mesa para ${partySize} personas`;
@@ -104,6 +141,21 @@ export const es: Messages = {
     return channel === 'voice'
       ? 'Para confirmar la reserva, marque su número de teléfono en el teclado y pulse la tecla almohadilla.'
       : 'Para confirmar la reserva, indique su número de teléfono en el campo previsto al final de la conversación.';
+  },
+  sayBack(booking, { waitsFor, again }) {
+    const details = capitalized(bookingInWords(booking, again));
+    const number = 'marque su número de teléfono en el teclado y pulse la tecla almohadilla.';
+    if (again) return waitsFor === 'yes' ? `¿${details}?` : `¿${details}? Si es así, ${number}`;
+    return waitsFor === 'yes' ? `${details}, ¿es correcto?` : `${details}. Si es correcto, ${number}`;
+  },
+  bookingUnconfirmed(moving) {
+    return moving
+      ? 'No he podido confirmar con usted los datos del cambio, así que su reserva sigue como estaba. El equipo le llamará para terminarlo.'
+      : 'No he podido confirmar con usted los datos de la reserva, así que todavía no está hecha. El equipo le llamará para terminarla.';
+  },
+  bookingToConfirm(booking, reference) {
+    const what = reference ? `Cambio de la reserva ${reference} por confirmar` : 'Reserva por confirmar';
+    return `${what}: el cliente no validó todos los datos por teléfono. ${capitalized(bookingInWords(booking))}.`;
   },
   callEnding(reason) {
     return {

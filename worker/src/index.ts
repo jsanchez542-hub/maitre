@@ -8,7 +8,7 @@ import { budgetStub, demoStub, restaurantStub, type Env } from './env.js';
 import { serveFilm } from './films.js';
 import { hasBearer, json, jsonLines, problem, readJson, visitorBlock } from './http.js';
 import { callPass, liveKitProject } from './livekit.js';
-import type { CallEnd, CallTurn, ChatRequest, Restaurant } from './restaurant.js';
+import type { CallEnd, CallTurn, ChatRequest, KeypadEntry, LastReplyHeard, Restaurant } from './restaurant.js';
 
 export { DemoBudget, DemoRestaurant } from './demo.js';
 export { Restaurant } from './restaurant.js';
@@ -22,7 +22,8 @@ export { Restaurant } from './restaurant.js';
  *                                             and the words speech recognition should expect on the line
  *   POST calls/:session/turns          agent  { turnId, message, language, heard?, unheard? }, answers JSON lines:
  *                                             a short line to say while the tools run, then the answer
- *   POST calls/:session/keypad         agent  { turnId, digits } typed by the caller, answered the same way
+ *   POST calls/:session/keypad         agent  { turnId, digits, heard?, unheard? } typed by the caller, answered the
+ *                                             same way
  *   POST calls/:session/end            agent  { endedBy, seconds, voiceToVoiceMs }, answers the last words if any
  *   POST tools/:name                   agent  one tool call from an outside agent that runs its own loop
  *   GET  day?date=&language=           staff  the service of the day
@@ -148,7 +149,7 @@ async function route(request: Request, env: Env): Promise<Response> {
       case 'turns':
         return callAnswer(await restaurant.callTurn(callTurn(sessionId, input)));
       case 'keypad':
-        return callAnswer(await restaurant.keypad({ sessionId, turnId: String(input['turnId'] ?? ''), digits: String(input['digits'] ?? '') }));
+        return callAnswer(await restaurant.keypad(keypadEntry(sessionId, input)));
       case 'end': {
         const ended = await restaurant.endCall(callEnd(sessionId, input));
         return json(ended, ended.status === 'ok' ? 200 : 400);
@@ -210,6 +211,16 @@ function callTurn(sessionId: string, input: Record<string, unknown>): CallTurn {
     turnId: String(input['turnId'] ?? ''),
     message: String(input['message'] ?? ''),
     language: String(input['language'] ?? ''),
+    ...lastReplyHeard(input),
+  };
+}
+
+function keypadEntry(sessionId: string, input: Record<string, unknown>): KeypadEntry {
+  return { sessionId, turnId: String(input['turnId'] ?? ''), digits: String(input['digits'] ?? ''), ...lastReplyHeard(input) };
+}
+
+function lastReplyHeard(input: Record<string, unknown>): LastReplyHeard {
+  return {
     ...(typeof input['heard'] === 'string' ? { heard: input['heard'] } : {}),
     ...(input['unheard'] !== undefined ? { unheard: String(input['unheard']) } : {}),
   };
@@ -511,7 +522,7 @@ async function demoCall(request: Request, env: Env, step: DemoCallStep, sessionI
     case 'turns':
       return callAnswer(await sandbox.demoCallTurn(callTurn(sessionId, input)));
     case 'keypad':
-      return callAnswer(await sandbox.demoKeypad({ sessionId, turnId: String(input['turnId'] ?? ''), digits: String(input['digits'] ?? '') }));
+      return callAnswer(await sandbox.demoKeypad(keypadEntry(sessionId, input)));
     case 'usage': {
       const usage = await sandbox.demoCallUsage(sessionId, input['seconds']);
       return usage.status === 'ok' ? json(usage) : callAnswer(usage);

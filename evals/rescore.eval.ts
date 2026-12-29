@@ -52,7 +52,8 @@ function rescore(record: RunRecord): RunRecord {
     ? typed === scenario.fieldPhone.afterTurn + 1 && record.turns[typed]?.fieldPhone === scenario.fieldPhone.phone
     : typed === -1;
   const written = record.turns.filter((turn) => turn.guest !== undefined).map((turn) => turn.guest);
-  const unchanged = scenario && sameField && scenario.turns.join('\n') === written.join('\n');
+  const heardAlike = record.turns.every((turn, index) => turn.heardWords === scenario?.spokenOver?.[index]);
+  const unchanged = scenario && sameField && heardAlike && scenario.turns.join('\n') === written.join('\n');
   if (!scenario || !unchanged) return { ...record, passed: false, checks: [], skipped: 'the scenario changed since this run' };
   if (!record.state) return { ...record, passed: false, checks: [], skipped: 'recorded before runs kept their state' };
   const checks = checkScenario(scenario, outcomeOf(record, scenario, record.state));
