@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { respond, turnEffects, type TurnResult } from '../src/agent/agent.js';
+import { cutShort, unsaid } from '../src/agent/heard.js';
 import type { TranscriptEntry } from '../src/agent/model.js';
 import type { TurnInput } from '../src/agent/notes.js';
 import { scriptedModel } from '../src/agent/providers/scripted.js';
@@ -50,12 +51,11 @@ function phoneCall({ phone = '+33639980001', language = 'fr', channel = 'voice',
     says,
     /** The caller spoke over the last reply, and heard this much of it as far as the line can tell. */
     cutsItAt: (text: string) => {
-      const last = transcript.at(-1);
-      if (last?.role === 'assistant') transcript = [...transcript.slice(0, -1), { ...last, text, cutShort: true }];
+      transcript = cutShort(transcript, text);
     },
     /** The caller spoke on before the last reply began. */
     neverHearsIt: () => {
-      transcript = transcript.slice(0, -1);
+      transcript = unsaid(transcript);
     },
     types: (number: string) => {
       session = { ...session, phone: { e164: number, source: 'keypad' } };
