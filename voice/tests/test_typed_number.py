@@ -151,18 +151,18 @@ async def call(monkeypatch):
 
 
 async def test_a_number_typed_over_a_reply_that_plays_to_its_end_goes_alone(call):
-    call.types("0622222222#")
-    assert await asyncio.wait_for(call.restaurant.typed.get(), timeout=5) == ("0622222222#", None, None)
+    call.types("0639980043#")
+    assert await asyncio.wait_for(call.restaurant.typed.get(), timeout=5) == ("0639980043#", None, None)
     # It waited for the reply: nothing was playing when it was sent.
     assert not call.loudspeaker.playing.is_set()
 
 
 async def test_a_number_typed_over_a_reply_then_cut_short_goes_with_what_was_heard_of_it(call):
-    call.types("0622222222#")
+    call.types("0639980043#")
     await asyncio.sleep(SPEECH_SECONDS / 3)
     call.caller_speaks()
     digits, heard, unheard = await asyncio.wait_for(call.restaurant.typed.get(), timeout=5)
-    assert digits == "0622222222#" and unheard is None
+    assert digits == "0639980043#" and unheard is None
     # Without LiveKit's room there is no count of the words said: the session gives all it had sent to be said.
     assert heard and SAID_BACK.startswith(heard)
 
@@ -171,7 +171,7 @@ async def test_a_second_number_goes_with_what_was_heard_of_the_words_that_asked_
     call.types("12#")
     await asyncio.wait_for(call.restaurant.typed.get(), timeout=5)
     await asyncio.wait_for(call.loudspeaker.playing.wait(), timeout=5)
-    call.types("0622222222#")
+    call.types("0639980043#")
     call.caller_speaks()
     digits, heard, _unheard = await asyncio.wait_for(call.restaurant.typed.get(), timeout=5)
-    assert (digits, heard) == ("0622222222#", "Je n’ai pas pu lire ce numéro.")
+    assert (digits, heard) == ("0639980043#", "Je n’ai pas pu lire ce numéro.")
