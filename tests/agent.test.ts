@@ -65,10 +65,13 @@ describe('a turn of conversation', () => {
     const caller = guest('v1', null, 'fr', 'voice');
     const found = await respond(
       h.engine,
-      scriptedModel([{ toolCalls: [{ name: 'find_table', input: { day: 'friday', time: '20:00', partySize: 4 } }] }, { text: 'À quel nom ?' }]),
+      scriptedModel([
+        { toolCalls: [{ name: 'find_table', input: { day: 'friday', time: '20:00', partySize: 4 } }] },
+        { text: 'Une table pour 4 personnes le vendredi 16 octobre à 20 h, au nom de Dupont. Des allergies ?' },
+      ]),
       caller,
       [],
-      'Une table pour 4 vendredi à 20 h',
+      'Une table pour 4 vendredi à 20 h, au nom de Dupont',
     );
     const holdId = found.tools[0]?.output['holdId'];
     // As on the call: the booking got "phone_required" twice, and the model passed it to the team and promised a call back.
@@ -77,7 +80,7 @@ describe('a turn of conversation', () => {
       { toolCalls: [{ name: 'hand_over', input: { reason: 'other', summary: 'Could not finish the booking' } }] },
       { text: 'Je suis désolé, je ne peux pas finaliser la réservation. J’ai transmis votre demande à l’équipe, qui vous rappellera.' },
     ]);
-    const result = await respond(h.engine, model, caller, found.transcript, 'Au nom de Dupont, et personne n’a d’allergie.');
+    const result = await respond(h.engine, model, caller, found.transcript, 'C’est ça, et personne n’a d’allergie.');
     expect(result.tools.map((tool) => tool.output.status)).toEqual(['phone_required', 'not_needed']);
     expect(String(result.tools[0]?.output['instruction'])).toContain('nothing has gone wrong');
     expect(h.store.snapshot().callbacks).toHaveLength(0);
@@ -396,17 +399,23 @@ describe('a goodbye in the reply that books', () => {
   it('does not hang up: the caller hears what was booked first, and the next goodbye ends the call', async () => {
     const h = harness();
     const caller = guest('v1', '+33612345678', 'fr', 'voice');
-    // As a model did on 14 November: the booking made from one sentence, a goodbye and end_call in the same reply.
-    const hasty = scriptedModel((request, call) => {
-      if (call === 0) return { toolCalls: [{ name: 'find_table', input: { day: 'friday', time: '19:30', partySize: 2 } }] };
-      if (call === 1) {
-        const held = request.transcript.at(-1);
-        return { toolCalls: [{ name: 'book_table', input: { holdId: held?.role === 'tool' ? held.output['holdId'] : '', guestName: 'Martin', allergies: [] } }] };
-      }
-      return { text: 'Votre table est réservée vendredi 16 octobre à 19 h 30. Au revoir et à bientôt.', toolCalls: [{ name: 'end_call', input: {} }] };
-    });
-    const booked = await respond(h.engine, hasty, caller, [], 'Une table pour deux vendredi à 19 h 30, au nom de Martin.');
-    expect(booked.tools.map((tool) => tool.output.status)).toEqual(['available', 'booked', 'kept_open']);
+    const found = await respond(
+      h.engine,
+      scriptedModel([
+        { toolCalls: [{ name: 'find_table', input: { day: 'friday', time: '19:30', partySize: 2 } }] },
+        { text: 'Une table pour 2 personnes le vendredi 16 octobre à 19 h 30, au nom de Martin, c’est bien ça ?' },
+      ]),
+      caller,
+      [],
+      'Une table pour deux vendredi à 19 h 30, au nom de Martin.',
+    );
+    // As a model did on 14 November: the booking made, a goodbye and end_call in the same reply.
+    const hasty = scriptedModel([
+      { toolCalls: [{ name: 'book_table', input: { holdId: found.tools[0]?.output['holdId'], guestName: 'Martin', allergies: [] } }] },
+      { text: 'Votre table est réservée vendredi 16 octobre à 19 h 30. Au revoir et à bientôt.', toolCalls: [{ name: 'end_call', input: {} }] },
+    ]);
+    const booked = await respond(h.engine, hasty, caller, found.transcript, 'Oui, merci.');
+    expect(booked.tools.map((tool) => tool.output.status)).toEqual(['booked', 'kept_open']);
     expect(turnEffects(booked.tools).hangUp).toBe(false);
     expect(booked.corrections).toContain('booking_at_goodbye');
 

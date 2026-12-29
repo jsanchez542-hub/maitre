@@ -221,8 +221,11 @@ describe('the spoken reference guard', () => {
           return { text: `C’est réservé pour vendredi à 20 h. Votre référence est ${made.reference}.` };
         }),
         guest('r1', '+33612345678', 'fr', channel),
-        [],
-        'Une table pour deux vendredi à 20 h au nom de Dupont, sans allergie',
+        [
+          { role: 'user', text: 'Une table pour deux vendredi à 20 h au nom de Dupont' },
+          { role: 'assistant', text: 'Une table pour 2 personnes le vendredi 16 octobre à 20 h, au nom de Dupont, c’est bien ça ?', toolCalls: [] },
+        ],
+        'Oui, sans allergie',
       );
     };
     const voice = await book('voice');

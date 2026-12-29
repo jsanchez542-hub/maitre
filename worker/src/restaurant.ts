@@ -179,13 +179,14 @@ function callIdProblems(sessionId: unknown, turnId: unknown): string[] {
 /**
  * The conversation as the caller heard it. When they cut the last reply short,
  * the model sees what was said and not what was meant to be, as a person would
- * remember it.
+ * remember it. The reply is marked even when all of it seems to have been said:
+ * the line's count of the words heard runs ahead of the voice.
  */
 function cutShort(transcript: TranscriptEntry[], heard: string): TranscriptEntry[] {
   const last = transcript.at(-1);
   const said = heard.trim();
-  if (!last || last.role !== 'assistant' || last.toolCalls.length > 0 || said === '' || said.length >= last.text.length) return transcript;
-  return [...transcript.slice(0, -1), { ...last, text: said }];
+  if (!last || last.role !== 'assistant' || last.toolCalls.length > 0 || said === '') return transcript;
+  return [...transcript.slice(0, -1), { ...last, text: said.length < last.text.length ? said : last.text, cutShort: true }];
 }
 
 /**

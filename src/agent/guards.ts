@@ -206,6 +206,18 @@ function speaksForTheSheet(sentence: string, checks: readonly Checked[]): boolea
   return checks.some((check) => check.dish.some((word) => words.includes(word)) && check.allergens.some((name) => text.includes(` ${name} `)));
 }
 
+type ToolRun = { name: string; output: ToolOutput };
+
+function sheetAnswers(tools: readonly ToolRun[]): ToolOutput[] {
+  return tools.filter((tool) => tool.name === 'check_dish' && tool.output.status === 'ok').map((tool) => tool.output);
+}
+
+/** The sentences of the kitchen's sheet a turn has to say, each once. */
+export function sheetSentences(tools: readonly ToolRun[]): string[] {
+  const sentences = sheetAnswers(tools).flatMap((output) => (Array.isArray(output['sayExactly']) ? (output['sayExactly'] as unknown[]) : []));
+  return [...new Set(sentences.filter((sentence): sentence is string => typeof sentence === 'string'))];
+}
+
 /**
  * Allergen answers must reach the guest word for word, and only the sheet
  * speaks for an allergen of a dish it was asked about. The tool hands the model
@@ -217,22 +229,12 @@ function speaksForTheSheet(sentence: string, checks: readonly Checked[]): boolea
  * and the model's other paragraphs are kept, so a reply that also answered
  * something else still does.
  */
-export function enforceAllergenRelay(
-  reply: string,
-  tools: readonly { name: string; output: ToolOutput }[],
-): { reply: string; corrected: boolean } {
-  const checks = tools.filter((tool) => tool.name === 'check_dish' && tool.output.status === 'ok').map((tool) => tool.output);
-  const unique = [
-    ...new Set(
-      checks
-        .flatMap((output) => (Array.isArray(output['sayExactly']) ? (output['sayExactly'] as unknown[]) : []))
-        .filter((sentence): sentence is string => typeof sentence === 'string'),
-    ),
-  ];
+export function enforceAllergenRelay(reply: string, tools: readonly ToolRun[]): { reply: string; corrected: boolean } {
+  const unique = sheetSentences(tools);
   if (unique.length === 0) return { reply, corrected: false };
 
   const exact = unique.flatMap(sentencesOf);
-  const checked = checks.map(checkedOf);
+  const checked = sheetAnswers(tools).map(checkedOf);
   const isExact = (sentence: string): boolean => exact.some((candidate) => comparable(candidate) === comparable(sentence));
   const ownWords = (sentence: string): boolean =>
     !isExact(sentence) && (exact.some((candidate) => restates(sentence, candidate)) || speaksForTheSheet(sentence, checked));

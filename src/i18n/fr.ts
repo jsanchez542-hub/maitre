@@ -1,5 +1,6 @@
 import type { Allergen } from '../allergens.js';
-import type { Messages } from './types.js';
+import { capitalized, joined, listed } from './phrase.js';
+import type { BookingDetails, Messages } from './types.js';
 
 // French typography: a narrow no-break space before : ; ! ? and inside « »,
 // a no-break space in "20 h 30", and the typographic apostrophe.
@@ -22,25 +23,41 @@ const MONTHS = [
   'décembre',
 ] as const;
 
-/** The name, the name with its article ("du gluten") and after a negation ("pas de gluten"). */
-const ALLERGEN_WORDS: Record<Allergen, { name: string; some: string; none: string }> = {
-  gluten: { name: 'gluten', some: 'du gluten', none: 'de gluten' },
-  crustaceans: { name: 'crustacés', some: 'des crustacés', none: 'de crustacés' },
-  eggs: { name: 'œufs', some: 'des œufs', none: 'd’œufs' },
-  fish: { name: 'poisson', some: 'du poisson', none: 'de poisson' },
-  peanuts: { name: 'arachides', some: 'des arachides', none: 'd’arachides' },
-  soybeans: { name: 'soja', some: 'du soja', none: 'de soja' },
-  milk: { name: 'lait', some: 'du lait', none: 'de lait' },
-  nuts: { name: 'fruits à coque', some: 'des fruits à coque', none: 'de fruits à coque' },
-  celery: { name: 'céleri', some: 'du céleri', none: 'de céleri' },
-  mustard: { name: 'moutarde', some: 'de la moutarde', none: 'de moutarde' },
-  sesame: { name: 'sésame', some: 'du sésame', none: 'de sésame' },
-  sulphites: { name: 'sulfites', some: 'des sulfites', none: 'de sulfites' },
-  lupin: { name: 'lupin', some: 'du lupin', none: 'de lupin' },
-  molluscs: { name: 'mollusques', some: 'des mollusques', none: 'de mollusques' },
+/** The name, the name with its article ("du gluten"), after a negation ("pas de gluten") and after "allergie" ("au gluten"). */
+const ALLERGEN_WORDS: Record<Allergen, { name: string; some: string; none: string; to: string }> = {
+  gluten: { name: 'gluten', some: 'du gluten', none: 'de gluten', to: 'au gluten' },
+  crustaceans: { name: 'crustacés', some: 'des crustacés', none: 'de crustacés', to: 'aux crustacés' },
+  eggs: { name: 'œufs', some: 'des œufs', none: 'd’œufs', to: 'aux œufs' },
+  fish: { name: 'poisson', some: 'du poisson', none: 'de poisson', to: 'au poisson' },
+  peanuts: { name: 'arachides', some: 'des arachides', none: 'd’arachides', to: 'aux arachides' },
+  soybeans: { name: 'soja', some: 'du soja', none: 'de soja', to: 'au soja' },
+  milk: { name: 'lait', some: 'du lait', none: 'de lait', to: 'au lait' },
+  nuts: { name: 'fruits à coque', some: 'des fruits à coque', none: 'de fruits à coque', to: 'aux fruits à coque' },
+  celery: { name: 'céleri', some: 'du céleri', none: 'de céleri', to: 'au céleri' },
+  mustard: { name: 'moutarde', some: 'de la moutarde', none: 'de moutarde', to: 'à la moutarde' },
+  sesame: { name: 'sésame', some: 'du sésame', none: 'de sésame', to: 'au sésame' },
+  sulphites: { name: 'sulfites', some: 'des sulfites', none: 'de sulfites', to: 'aux sulfites' },
+  lupin: { name: 'lupin', some: 'du lupin', none: 'de lupin', to: 'au lupin' },
+  molluscs: { name: 'mollusques', some: 'des mollusques', none: 'de mollusques', to: 'aux mollusques' },
 };
 
 const quoted = (dish: string): string => `«${THIN}${dish}${THIN}»`;
+
+function bookingInWords({ partySize, date, time, name, allergies = [], notes }: BookingDetails, brief = false): string {
+  const people = partySize !== undefined && `${partySize} ${partySize === 1 ? 'personne' : 'personnes'}`;
+  const when = joined([date && (brief ? date : `le ${date}`), time && `à ${time}`], ' ');
+  const table = people && when ? `une table pour ${people} ${when}` : people ? `pour ${people}` : when;
+  const allergic = listed(allergies.map((allergen) => ALLERGEN_WORDS[allergen].to), 'et');
+  return joined(
+    [
+      brief ? joined([people, when], ', ') : table,
+      name && `au nom de ${name}`,
+      allergic && `${brief ? 'allergie' : 'avec une allergie'} ${allergic}`,
+      notes && `${brief ? 'demande' : 'avec cette demande'}${THIN}: ${notes}`,
+    ],
+    ', ',
+  );
+}
 
 export const fr: Messages = {
   date({ weekday, day, month, year }) {
@@ -112,6 +129,21 @@ export const fr: Messages = {
     return channel === 'voice'
       ? 'Pour confirmer la réservation, tapez votre numéro de téléphone sur le clavier, puis la touche dièse.'
       : 'Pour confirmer la réservation, indiquez votre numéro de téléphone dans le champ prévu en bas de la conversation.';
+  },
+  sayBack(booking, { waitsFor, again }) {
+    const details = capitalized(bookingInWords(booking, again));
+    const number = 'tapez votre numéro de téléphone sur le clavier, puis la touche dièse.';
+    if (again) return waitsFor === 'yes' ? `${details}${THIN}?` : `${details}${THIN}? Si oui, ${number}`;
+    return waitsFor === 'yes' ? `${details}, c’est bien ça${THIN}?` : `${details}. Si c’est bien ça, ${number}`;
+  },
+  bookingUnconfirmed(moving) {
+    return moving
+      ? 'Je n’arrive pas à confirmer avec vous les détails du changement, alors votre réservation reste comme avant. L’équipe vous rappellera pour le finaliser.'
+      : 'Je n’arrive pas à confirmer avec vous les détails de la réservation, alors rien n’est encore réservé. L’équipe vous rappellera pour la finaliser.';
+  },
+  bookingToConfirm(booking, reference) {
+    const what = reference ? `Changement de la réservation ${reference} à confirmer` : 'Réservation à confirmer';
+    return `${what}${THIN}: le client n’a pas validé tous les détails au téléphone. ${capitalized(bookingInWords(booking))}.`;
   },
   callEnding(reason) {
     return {

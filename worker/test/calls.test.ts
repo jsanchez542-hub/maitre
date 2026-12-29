@@ -83,12 +83,15 @@ async function staffDay(date: string, base = BASE, headers: Record<string, strin
 }
 
 describe('a call to the restaurant', () => {
-  it('greets as an AI, covers the wait while the tools run, and books with the number the phone network gave', async () => {
+  it('greets as an AI, covers the wait while the tools run, says the booking back, and books with the number the phone network gave', async () => {
     const friday = nextWeek('friday');
+    const book: Answer = (messages) => call('book_table', { holdId: heldTable(messages), guestName: 'Dupont', allergies: [] });
     const requests = fakeNetwork([
       call('find_table', { day: 'friday next week', time: '20:00', partySize: 4 }),
       say('J’ai une table pour 4 personnes vendredi à 20 h. À quel nom, et y a-t-il des allergies ?'),
-      (messages) => call('book_table', { holdId: heldTable(messages), guestName: 'Dupont', allergies: [] }),
+      book,
+      say('C’est réservé au nom de Dupont, vendredi à 20 h. À bientôt !'),
+      book,
       say('C’est réservé au nom de Dupont, vendredi à 20 h. À bientôt !'),
     ]);
 
@@ -106,7 +109,11 @@ describe('a call to the restaurant', () => {
     // The short line comes first, as soon as the model reaches for its tools: the caller hears it while they run.
     expect(asked).toEqual([{ type: 'working', say: 'Je regarde.' }, expect.objectContaining({ type: 'answer', status: 'ok', booked: [], askForPhone: false })]);
 
-    const booked = await lines(await step('call-voice-0001', 'turns', { turnId: 'turn-0000002', message: 'Dupont, pas d’allergie', language: 'fr' }));
+    // The full date and the name have yet to be heard: whatever the model says, that is what the caller is asked.
+    const saidBack = await lines(await step('call-voice-0001', 'turns', { turnId: 'turn-0000002', message: 'Dupont, pas d’allergie', language: 'fr' }));
+    expect(saidBack[1]).toMatchObject({ type: 'answer', booked: [], reply: expect.stringMatching(/^Le vendredi \d.*, au nom de Dupont, c’est bien ça\s\?$/) });
+
+    const booked = await lines(await step('call-voice-0001', 'turns', { turnId: 'turn-0000003', message: 'Oui, c’est ça', language: 'fr' }));
     expect(booked[0]).toEqual({ type: 'working', say: 'Je m’en occupe.' });
     expect(booked[1]).toMatchObject({ type: 'answer', booked: [{ date: friday, time: '20:00', partySize: 4 }] });
 
@@ -117,7 +124,39 @@ describe('a call to the restaurant', () => {
     for (const request of requests) expect(request.body).not.toMatch(/11\D?11\D?11\D?11/);
 
     const turns = (await (await SELF.fetch(`${BASE}/conversations?limit=5`, { headers: STAFF })).json()) as Record<string, unknown>[];
-    expect(turns[0]).toMatchObject({ channel: 'voice', guest: 'Dupont, pas d’allergie', working: 'Je m’en occupe.' });
+    expect(turns[0]).toMatchObject({ channel: 'voice', guest: 'Oui, c’est ça', working: 'Je m’en occupe.' });
+    expect(turns[1]).toMatchObject({ guest: 'Dupont, pas d’allergie', corrections: ['said_back_first', 'said_back'] });
+  });
+
+  it('books nothing the caller may not have heard: in a reply they spoke over, its last ten words do not count', async () => {
+    const book: Answer = (messages) => call('book_table', { holdId: heldTable(messages), guestName: 'Martin', allergies: [] });
+    fakeNetwork([call('find_table', { day: 'friday next week', time: '21:00', partySize: 2 }), book, say('…'), book, say('C’est réservé.'), book, say('C’est réservé.')]);
+    await step('call-voice-0008', 'start', { language: 'fr', callerId: '+33611111111' });
+    const turn = async (turnId: string, message: string, heard?: unknown): Promise<Record<string, unknown> | undefined> =>
+      (await lines(await step('call-voice-0008', 'turns', { turnId, message, language: 'fr', heard }))).at(-1);
+    // The caller said half past nine, and recognition heard nine.
+    const asked = await turn('turn-over-0001', 'Une table pour deux vendredi prochain à vingt et une heures, au nom de Martin');
+    // By the line's count they heard it to the end. The voice was still saying the hour.
+    const again = await turn('turn-over-0002', 'Oui oui, c’est ça', asked?.['reply']);
+    expect(again).toMatchObject({ booked: [], reply: expect.stringMatching(/^À 21\sh, au nom de Martin\s\?$/) });
+    expect(await turn('turn-over-0003', 'Oui')).toMatchObject({ booked: [{ time: '21:00', partySize: 2 }] });
+  });
+
+  it('books nothing on a number typed after a reply the caller spoke over', async () => {
+    const book: Answer = (messages) => call('book_table', { holdId: heldTable(messages), guestName: 'Martin', allergies: [] });
+    fakeNetwork([
+      call('find_table', { day: 'friday next week', time: '21:00', partySize: 2 }),
+      book,
+      say('Pour confirmer, tapez votre numéro.'),
+      say('Tapez votre numéro sur le clavier, puis la touche dièse.'),
+      book,
+      say('C’est réservé.'),
+    ]);
+    await step('call-voice-0009', 'start', { language: 'fr' });
+    await lines(await step('call-voice-0009', 'turns', { turnId: 'turn-typed-001', message: 'Une table pour deux vendredi prochain à vingt et une heures, au nom de Martin', language: 'fr' }));
+    await lines(await step('call-voice-0009', 'turns', { turnId: 'turn-typed-002', message: 'Oui oui, très bien', language: 'fr', heard: 'Une table pour 2' }));
+    const typed = await lines(await step('call-voice-0009', 'keypad', { turnId: 'turn-typed-003', digits: '0622222222#' }));
+    expect(typed.at(-1)).toMatchObject({ booked: [], reply: expect.stringMatching(/^2 personnes, vendredi \d.* à 21\sh, au nom de Martin\s\?$/) });
   });
 
   it('answers a turn asked twice only once: a line that lost the connection gets the same answer', async () => {
