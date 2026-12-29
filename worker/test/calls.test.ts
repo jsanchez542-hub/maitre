@@ -2,7 +2,7 @@ import { env, reset, runInDurableObject, SELF } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { localNow } from '../../src/calendar.js';
 import { parseDay, resolveDate } from '../../src/dates.js';
-import { budgetStub } from '../src/env.js';
+import { budgetStub, restaurantStub } from '../src/env.js';
 import worker from '../src/index.js';
 import { callPass, liveKitProject } from '../src/livekit.js';
 
@@ -157,6 +157,26 @@ describe('a call to the restaurant', () => {
     await lines(await step('call-voice-0009', 'turns', { turnId: 'turn-typed-002', message: 'Oui oui, très bien', language: 'fr', heard: 'Une table pour 2' }));
     const typed = await lines(await step('call-voice-0009', 'keypad', { turnId: 'turn-typed-003', digits: '0622222222#' }));
     expect(typed.at(-1)).toMatchObject({ booked: [], reply: expect.stringMatching(/^2 personnes, vendredi \d.* à 21\sh, au nom de Martin\s\?$/) });
+  });
+
+  it('books on the model’s word alone while the deployment has the read-back off', async () => {
+    const restaurant = restaurantStub(env, 'demo');
+    if (!restaurant) throw new Error('no restaurant to call');
+    const readBack = (value: string) =>
+      runInDurableObject(restaurant, async (instance) => {
+        (instance as unknown as { env: Record<string, string> }).env['PHONE_READ_BACK'] = value;
+      });
+    const book: Answer = (messages) => call('book_table', { holdId: heldTable(messages), guestName: 'Martin', allergies: [] });
+    fakeNetwork([call('find_table', { day: 'friday next week', time: '21:00', partySize: 2 }), book, say('C’est réservé.')]);
+    await readBack('off');
+    try {
+      await step('call-voice-0010', 'start', { language: 'fr', callerId: '+33611111111' });
+      const message = 'Une table pour deux vendredi prochain à vingt et une heures, au nom de Martin';
+      const answer = await lines(await step('call-voice-0010', 'turns', { turnId: 'turn-direct-001', message, language: 'fr' }));
+      expect(answer.at(-1)).toMatchObject({ reply: 'C’est réservé.', booked: [{ time: '21:00', partySize: 2 }] });
+    } finally {
+      await readBack('on');
+    }
   });
 
   describe('a number typed over the reply that asked for it', () => {

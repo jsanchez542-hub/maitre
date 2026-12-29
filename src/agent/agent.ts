@@ -30,6 +30,8 @@ export interface AgentOptions {
   clock?: () => number;
   /** Hears the tools the model is about to run, before they run: the phone line says a short line meanwhile. */
   onToolCalls?: (names: readonly string[]) => void;
+  /** False lets the model book on the phone before the caller has heard the booking back. */
+  readBack?: boolean;
 }
 
 export interface ToolRecord {
@@ -493,7 +495,7 @@ export async function respond(
       const answered = working.slice(0, turnStart);
       const unasked = askFirst(engine, session, toolCall.name, toolCall.input, answered);
       if (unasked) guarded.push('asked_first');
-      const unheard = unasked ? undefined : sayBackFirst(engine, session, toolCall.name, toolCall.input, answered);
+      const unheard = unasked || options.readBack === false ? undefined : sayBackFirst(engine, session, toolCall.name, toolCall.input, answered);
       if (unheard) {
         insists = guarded.includes('said_back_first');
         if (!insists) guarded.push('said_back_first');

@@ -427,6 +427,7 @@ export class Restaurant extends DurableObject<Env> {
     let result: TurnResult;
     try {
       result = await respond(this.#engine, model, session, transcript, message, {
+        readBack: this.env.PHONE_READ_BACK !== 'off',
         onError: (error) => console.error('Maître turn failed:', describe(error)),
         ...(hooks.onToolCalls ? { onToolCalls: hooks.onToolCalls } : {}),
       });

@@ -25,10 +25,11 @@ interface CallOptions {
   language?: Language;
   channel?: Channel;
   now?: string;
+  readBack?: boolean;
 }
 
 /** A call, and what the model does and says in each of its turns. */
-function phoneCall({ phone = '+33639980001', language = 'fr', channel = 'voice', now }: CallOptions = {}) {
+function phoneCall({ phone = '+33639980001', language = 'fr', channel = 'voice', now, readBack }: CallOptions = {}) {
   const h: Harness = harness(now);
   let session: Session = guest('call_1', phone, language, channel);
   let transcript: TranscriptEntry[] = [];
@@ -43,7 +44,7 @@ function phoneCall({ phone = '+33639980001', language = 'fr', channel = 'voice',
       const defaults = next.tool === 'book_table' ? { holdId, guestName: 'Dupont', allergies: [] } : next.tool === 'change_booking' ? { holdId } : {};
       return { toolCalls: [{ name: next.tool, input: { ...defaults, ...next.input } }] };
     });
-    const result = await respond(h.engine, model, session, transcript, message);
+    const result = await respond(h.engine, model, session, transcript, message, readBack === undefined ? {} : { readBack });
     transcript = result.transcript;
     return result;
   };
@@ -278,6 +279,16 @@ describe('a caller who speaks over their booking', () => {
       `Changement de la réservation ${reference} à confirmer${THIN}: le client n’a pas validé tous les détails au téléphone. Une table pour 4 personnes le samedi 17 octobre à 20${NBSP}h.`,
     );
     expect(call.bookings()[0]?.date).toBe('2026-10-16');
+  });
+});
+
+describe('with the read-back turned off', () => {
+  it('is booked on the model’s word alone', async () => {
+    const call = phoneCall({ readBack: false });
+    const steps = [{ tool: 'find_table', input: FRIDAY_AT_8 }, { tool: 'book_table' }, 'C’est réservé.'];
+    const booked = await call.says('Une table pour quatre vendredi à vingt heures au nom de Dupont', steps);
+    expect(booked).toMatchObject({ reply: 'C’est réservé.', corrections: [] });
+    expect(call.bookings()).toHaveLength(1);
   });
 });
 
