@@ -158,6 +158,25 @@ describe('a booking on the phone', () => {
     expect(call.bookings()).toMatchObject([{ allergies: ['nuts', 'milk'], notes: 'Table en terrasse si possible' }]);
   });
 
+  it('says back a wish that comes with their yes', async () => {
+    const call = phoneCall();
+    await call.asksInOneSentence();
+    const wish = { notes: 'Terrasse si possible' };
+    const asked = await call.says('Oui, et en terrasse si possible', [{ tool: 'book_table', input: wish }, 'C’est réservé.']);
+    expect(asked.reply).toBe(`Avec cette demande${THIN}: Terrasse si possible, c’est bien ça${THIN}?`);
+    expect(call.bookings()).toHaveLength(0);
+    await call.says('Oui', [{ tool: 'book_table', input: wish }, 'C’est réservé.']);
+    expect(call.bookings()).toMatchObject([{ notes: 'Terrasse si possible' }]);
+  });
+
+  it('says back the whole name when they have heard half of it', async () => {
+    const call = phoneCall();
+    await call.asksInOneSentence();
+    const asked = await call.says('Oui, Jean Dupont', [{ tool: 'book_table', input: { guestName: 'Jean Dupont' } }, 'C’est réservé.']);
+    expect(asked.reply).toBe(`Au nom de Jean Dupont, c’est bien ça${THIN}?`);
+    expect(call.bookings()).toHaveLength(0);
+  });
+
   it('is moved only once the caller has heard where to', async () => {
     const call = phoneCall();
     await call.asksInOneSentence();
@@ -310,6 +329,18 @@ describe('a caller who speaks over their booking', () => {
       `Changement de la réservation ${reference} à confirmer${THIN}: le client n’a pas validé tous les détails au téléphone. Une table pour 4 personnes le samedi 17 octobre à 20${NBSP}h.`,
     );
     expect(call.bookings()[0]?.date).toBe('2026-10-16');
+  });
+});
+
+describe('what the line says was heard of a reply', () => {
+  const reply: TranscriptEntry = { role: 'assistant', text: SHORT, toolCalls: [] };
+
+  it('is the reply up to there', () => {
+    expect(cutShort([reply], ' 4 personnes, vendredi ')).toEqual([{ ...reply, text: '4 personnes, vendredi', cutShort: true }]);
+  });
+
+  it('is never more than the reply', () => {
+    expect(cutShort([reply], `${SHORT} Je vous écoute.`)).toEqual([{ ...reply, cutShort: true }]);
   });
 });
 
