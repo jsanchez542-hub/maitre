@@ -204,6 +204,26 @@ describe('a booking on the phone', () => {
   });
 });
 
+describe('a caller who does not go along with their booking', () => {
+  it.each(['Pardon ?', 'Attendez', 'Ce n’est pas ça'])('hears it again before it is made: %s', async (answer) => {
+    const call = phoneCall();
+    await call.asksInOneSentence();
+    const again = await call.says(answer, [{ tool: 'book_table' }, 'C’est réservé.']);
+    expect(again.reply).toBe(SHORT);
+    expect(call.bookings()).toHaveLength(0);
+    await call.says('Oui, c’est ça', [{ tool: 'book_table' }, 'C’est réservé.']);
+    expect(call.bookings()).toHaveLength(1);
+  });
+
+  it('either time it is said back is called by the team', async () => {
+    const call = phoneCall();
+    await call.asksInOneSentence();
+    await call.says('Pardon ?', [{ tool: 'book_table' }, '…']);
+    expect((await call.says('Comment ?', [{ tool: 'book_table' }, 'C’est réservé.'])).reply).toBe(TO_THE_TEAM);
+    expect(call.bookings()).toHaveLength(0);
+  });
+});
+
 describe('a caller who speaks over their booking', () => {
   it('hears again, in a short question, what they surely did not hear', async () => {
     const call = phoneCall();

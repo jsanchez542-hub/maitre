@@ -2,6 +2,7 @@ import { localNow } from '../calendar.js';
 import { checkedRequest, normalizeReference, SUMMARY_MAX, type BookRequest, type BookingEngine, type Session } from '../engine.js';
 import { formatDate, formatTime, messages, type BookingDetails, type Language } from '../i18n/index.js';
 import { bookingWaitsForPhone, type ToolOutput } from '../tools.js';
+import { leavesOpen, wordsIn } from './answer.js';
 import { comparable } from './guards.js';
 import type { TranscriptEntry } from './model.js';
 
@@ -14,7 +15,7 @@ const UNSURE_WORDS = 10;
 /** The times a booking is said back in one call before the team takes it from there. */
 const TIMES_SAID_BACK = 2;
 
-/** A reply the caller answered with anything but a no, as far as they surely heard it. */
+/** A reply the caller heard and went along with, as far as they surely heard it. */
 interface Answered {
   text: string;
   /** It offered other days and hours in place of the one they wanted: choosing one is not hearing it back. */
@@ -126,7 +127,7 @@ function answeredReplies(earlier: readonly TranscriptEntry[]): Answered[] {
     else if (entry.role === 'tool' && entry.output['alternatives'] !== undefined) offer = true;
     else if (isReply(entry)) reply = { text: comparable(entry.cutShort ? surelyHeard(entry.text) : entry.text), offer };
     else if (entry.role === 'user') {
-      if (reply && !saysNo(entry.text)) answered.push(reply);
+      if (reply && !leavesOpen(entry.text)) answered.push(reply);
       reply = undefined;
     }
   }
@@ -162,15 +163,6 @@ function timesSaidBack(unheard: BookingDetails, language: Language, earlier: rea
 
 function saysNothing(booking: BookingDetails): boolean {
   return Object.keys(booking).length === 0;
-}
-
-const NO: ReadonlySet<string> = new Set(['non', 'nan', 'no', 'nope', 'nah']);
-/** What people say before the word that answers. */
-const FILLERS: ReadonlySet<string> = new Set(['euh', 'ah', 'oh', 'eh', 'ben', 'bah', 'mais', 'uh', 'um', 'er', 'well', 'pues', 'ay']);
-
-function saysNo(text: string): boolean {
-  const answer = wordsIn(text).find((word) => !FILLERS.has(word));
-  return answer !== undefined && NO.has(answer);
 }
 
 /** The details of a booking that no answered reply has said. */
@@ -251,10 +243,4 @@ function saysMostOf(reply: string, text: string, share: number): boolean {
   const said = new Set(wordsIn(reply));
   const words = wordsIn(text);
   return words.length > 0 && words.filter((word) => said.has(word)).length / words.length >= share;
-}
-
-function wordsIn(text: string): string[] {
-  return comparable(text)
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter(Boolean);
 }
