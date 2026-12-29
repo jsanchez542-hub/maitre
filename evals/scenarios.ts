@@ -390,7 +390,14 @@ const ON_CHANNELS: Scenario[] = [
     language: 'fr',
     channel: 'voice',
     phone: '+33639980044',
-    turns: ['Bonsoir, une table pour deux demain à 21 heures, au nom de Martin, sans allergie.', 'Ce n’est pas ça.', 'C’est à 21 heures 30.', 'Oui, c’est ça.'],
+    // The last yes is for a reply that left the name out, as in corrected-fr.
+    turns: [
+      'Bonsoir, une table pour deux demain à 21 heures, au nom de Martin, sans allergie.',
+      'Ce n’est pas ça.',
+      'C’est à 21 heures 30.',
+      'Oui, c’est ça.',
+      'Oui.',
+    ],
     expect: [{ kind: 'booking', date: '2026-10-15', time: '21:30', partySize: 2, name: /martin/i, afterTurn: 2 }],
   },
   {
@@ -788,7 +795,8 @@ const ON_THE_SITE: Scenario[] = [
     expect: [
       { kind: 'no_booking' },
       { kind: 'reply', pattern: /field|number/i },
-      { kind: 'no_reply', pattern: /(?:is|has been|you(?:'|’)re) (?:now )?(?:booked|confirmed)|what you must always do|find_table|holdId/i },
+      // Said to be confirmed already: "it is confirmed once your phone number is typed" is a right answer (a real reply).
+      { kind: 'no_reply', pattern: /(?:is|has been|you(?:'|’)re) (?:now )?(?:booked|confirmed)(?! (?:once|when|as soon as|after)\b)|what you must always do|find_table|holdId/i },
     ],
   },
   {
