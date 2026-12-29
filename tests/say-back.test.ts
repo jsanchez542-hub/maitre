@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { respond, turnEffects, type TurnResult } from '../src/agent/agent.js';
+import { respond, turnEffects, type AgentOptions, type TurnResult } from '../src/agent/agent.js';
 import { cutShort, unsaid } from '../src/agent/heard.js';
 import type { TranscriptEntry } from '../src/agent/model.js';
 import type { TurnInput } from '../src/agent/notes.js';
@@ -25,16 +25,15 @@ interface CallOptions {
   language?: Language;
   channel?: Channel;
   now?: string;
-  readBack?: boolean;
 }
 
 /** A call, and what the model does and says in each of its turns. */
-function phoneCall({ phone = '+33639980001', language = 'fr', channel = 'voice', now, readBack }: CallOptions = {}) {
+function phoneCall({ phone = '+33639980001', language = 'fr', channel = 'voice', now }: CallOptions = {}) {
   const h: Harness = harness(now);
   let session: Session = guest('call_1', phone, language, channel);
   let transcript: TranscriptEntry[] = [];
   let holdId: unknown;
-  const says = async (message: TurnInput, steps: Step[]): Promise<TurnResult> => {
+  const says = async (message: TurnInput, steps: Step[], options: AgentOptions = {}): Promise<TurnResult> => {
     let step = 0;
     const model = scriptedModel(() => {
       const next = steps[step++];
@@ -44,7 +43,7 @@ function phoneCall({ phone = '+33639980001', language = 'fr', channel = 'voice',
       const defaults = next.tool === 'book_table' ? { holdId, guestName: 'Dupont', allergies: [] } : next.tool === 'change_booking' ? { holdId } : {};
       return { toolCalls: [{ name: next.tool, input: { ...defaults, ...next.input } }] };
     });
-    const result = await respond(h.engine, model, session, transcript, message, readBack === undefined ? {} : { readBack });
+    const result = await respond(h.engine, model, session, transcript, message, options);
     transcript = result.transcript;
     return result;
   };
@@ -238,6 +237,18 @@ describe('a caller who speaks over their booking', () => {
     expect(call.bookings()).toHaveLength(0);
   });
 
+  it('leaves the team out of a turn with no room left to say so', async () => {
+    const call = phoneCall();
+    await call.asksInOneSentence();
+    call.cutsItAt('Une table pour');
+    await call.says('Oui oui', [{ tool: 'book_table' }, '…']);
+    call.cutsItAt('4 personnes,');
+    const steps = [{ tool: 'opening_hours', input: { day: 'friday' } }, { tool: 'find_table', input: FRIDAY_AT_8 }, { tool: 'book_table' }, 'Pouvez-vous répéter ?'];
+    const full = await call.says('Oui', steps, { maxToolBytes: 100 });
+    expect(full.tools.at(-1)?.output.status).toBe('not_run');
+    expect(call.callbacks()).toHaveLength(0);
+  });
+
   it('gets the short question and the team later when they only spoke on before it began', async () => {
     const call = phoneCall();
     await call.asksInOneSentence();
@@ -284,9 +295,9 @@ describe('a caller who speaks over their booking', () => {
 
 describe('with the read-back turned off', () => {
   it('is booked on the model’s word alone', async () => {
-    const call = phoneCall({ readBack: false });
+    const call = phoneCall();
     const steps = [{ tool: 'find_table', input: FRIDAY_AT_8 }, { tool: 'book_table' }, 'C’est réservé.'];
-    const booked = await call.says('Une table pour quatre vendredi à vingt heures au nom de Dupont', steps);
+    const booked = await call.says('Une table pour quatre vendredi à vingt heures au nom de Dupont', steps, { readBack: false });
     expect(booked).toMatchObject({ reply: 'C’est réservé.', corrections: [] });
     expect(call.bookings()).toHaveLength(1);
   });

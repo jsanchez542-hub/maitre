@@ -28,7 +28,7 @@ import { speechKeyterms } from '../../src/speech.js';
 import { addDays, localNow, zonedInstant } from '../../src/calendar.js';
 import type { PhoneSource } from '../../src/store.js';
 import { errandOf, runTool, type ToolOutput } from '../../src/tools.js';
-import { CALL_ENDINGS, type CallEndedBy, type CallLog, Conversations, RETENTION_DAYS, type StoredSession, type TurnLog } from './conversations.js';
+import { CALL_ENDINGS, Conversations, RETENTION_DAYS, type CallEndedBy, type CallLog, type StoredSession, type TurnLog } from './conversations.js';
 import type { Env } from './env.js';
 import { modelPrices, ModelSpend, setting, type TokenPrices } from './spend.js';
 import { SqlStore } from './sql-store.js';

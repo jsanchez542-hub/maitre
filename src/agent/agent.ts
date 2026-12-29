@@ -495,7 +495,9 @@ export async function respond(
       const answered = working.slice(0, turnStart);
       const unasked = askFirst(engine, session, toolCall.name, toolCall.input, answered);
       if (unasked) guarded.push('asked_first');
-      const unheard = unasked || options.readBack === false ? undefined : sayBackFirst(engine, session, toolCall.name, toolCall.input, answered);
+      const noRoom = toolBytes >= maxToolBytes;
+      // It may pass the booking to the team, which a turn with no room left could not tell the model.
+      const unheard = unasked || noRoom || options.readBack === false ? undefined : sayBackFirst(engine, session, toolCall.name, toolCall.input, answered);
       if (unheard) {
         insists = guarded.includes('said_back_first');
         if (!insists) guarded.push('said_back_first');
@@ -504,7 +506,7 @@ export async function respond(
       let output: ToolOutput;
       if (toolCall.name === 'end_call' && session.channel === 'voice') output = ENDING;
       else if (needless) output = { status: 'not_needed', instruction: bookingWaitsForPhone(session.channel) };
-      else if (toolBytes >= maxToolBytes) output = NOT_RUN;
+      else if (noRoom) output = NOT_RUN;
       else if (kept) output = kept;
       else {
         output = runTool(engine, session, toolCall.name, toolCall.input, options.onError);
