@@ -138,6 +138,11 @@ function isReply(entry: TranscriptEntry): entry is Extract<TranscriptEntry, { ro
   return entry.role === 'assistant' && entry.toolCalls.length === 0;
 }
 
+/** Whether the guest has heard a reply, or part of one, in this stretch of the conversation. */
+export function heardAny(entries: readonly TranscriptEntry[]): boolean {
+  return entries.some((entry) => isReply(entry) && (!entry.cutShort || surelyHeard(entry.text) !== ''));
+}
+
 function surelyHeard(text: string): string {
   return text.split(/\s+/).slice(0, -UNSURE_WORDS).join(' ');
 }

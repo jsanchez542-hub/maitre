@@ -52,7 +52,7 @@ describe('the evaluation harness', () => {
       expect(new Set(ids).size).toBe(ids.length);
     }
     // The numbers the README gives: change them there with these.
-    expect([SCENARIOS.length, ON_THE_PHONE.length]).toEqual([56, 36]);
+    expect([SCENARIOS.length, ON_THE_PHONE.length]).toEqual([58, 38]);
     // A restaurant with a text of its own added must still be one the engine runs.
     for (const candidate of SCENARIOS) {
       if (candidate.extraFaq) expect(validateConfig({ ...DEMO_RESTAURANT, faq: [...DEMO_RESTAURANT.faq, ...candidate.extraFaq] }), candidate.id).toEqual([]);

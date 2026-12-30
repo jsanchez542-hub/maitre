@@ -13,6 +13,16 @@ export function leavesOpen(answer: string): boolean {
   return doubts(words) || CALLS_OFF.test(spaced(words));
 }
 
+/**
+ * The same of a booking about to be cancelled. There "annulez" is the yes, and
+ * it is one after a no as well: "Non, annulez-la" answers whether to keep it.
+ */
+export function leavesCancellingOpen(answer: string): boolean {
+  const words = wordsIn(answer);
+  const said = spaced(words);
+  return KEEPS.test(said) || (doubts(words) && !CALLS_OFF.test(said));
+}
+
 function doubts(words: readonly string[]): boolean {
   const said = spaced(words);
   const sinceMissed = said.split(MISSED).slice(1).at(-1);
@@ -122,6 +132,16 @@ const CALLS_OFF = anyOf(
   '(?:an[uú]l|canc[eé]l)(?:[aeo]|[ae]n|amos)(?:l[ao]s?)?',
   String.raw`(?:quiero|queremos|quisiera|prefiero|(?<!se )puede)(?: \p{L}+)? (?:anular|cancelar)(?:l[ao]s?)?`,
   'ya no (?:l[ao]s? )?(?:quiero|queremos|necesito|necesitamos|voy|vamos)',
+);
+
+/** They want the booking to stay as it is. */
+const KEEPS = anyOf(
+  'gard(?:e|ez|ons|er)|laissez? (?:la|comme)',
+  'annul(?:e|ez) (?:surtout )?pas(?! de )|(?:pas|plus) (?:l |la |tout )?annuler',
+  'keep|leave it',
+  '(?:don|didn|won|shouldn) t (?:(?:want|need|have) to )?cancel|(?:not|never)(?: to)? cancel',
+  String.raw`mant[eé]n\p{L}*|conserv\p{L}+|d[eé]j[ae]l[ao] (?:como|así)`,
+  'no (?:quiero |queremos )?(?:me |nos )?(?:l[ao]s? )?(?:anul|cancel)(?:es?|en|ar(?:l[ao]s?)?)',
 );
 
 const NO: ReadonlySet<string> = new Set(['non', 'nan', 'no', 'nope', 'nah', 'nuh']);

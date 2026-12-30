@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { leavesOpen } from '../src/agent/answer.js';
+import { leavesCancellingOpen, leavesOpen } from '../src/agent/answer.js';
 import { NOTES } from '../src/agent/notes.js';
 
 /** Recognition leaves the question mark out in French, and now and then in English and Spanish. */
@@ -48,6 +48,12 @@ const CALLS_IT_OFF = [
   ...['Anúlela', 'Anula', 'Sí, cancélela', 'No, cancélela', 'Cancele', 'La anulamos', 'Quiero cancelarla', 'Quiero anular', 'Ya no la quiero', 'Ya no vamos'],
 ];
 
+const KEEPS_IT = [
+  ...['Gardez-la', 'Je la garde', 'On la garde', 'Laissez-la', 'Laissez comme ça', 'N’annulez pas', 'Ne l’annulez pas', 'N’annulez surtout pas', 'Je ne veux plus l’annuler', 'Je ne veux pas annuler'],
+  ...['Keep it', 'I’ll keep it', 'Leave it', 'Don’t cancel', 'Don’t cancel it', 'I don’t want to cancel', 'Please do not cancel'],
+  ...['Manténgala', 'La mantenemos', 'Déjela como está', 'Déjelo así', 'No la cancele', 'No la anule', 'No quiero cancelarla', 'No cancele'],
+];
+
 const AGREES = [
   ...['Oui', 'Oui, c’est ça', 'Ouais', 'C’est ça', 'C’est bien ça', 'C’est bon', 'Voilà', 'Parfait', 'Exactement', 'Tout à fait', 'D’accord', 'Entendu', 'Très bien', 'Ça marche', 'Ça me va', 'OK', 'Ben oui'],
   // As recognition has written "oui, c'est ça".
@@ -86,5 +92,17 @@ describe('an answer to a booking said back', () => {
 
   it('settles it when they type their number', () => {
     expect(leavesOpen(NOTES.keypad_entered)).toBe(false);
+  });
+});
+
+describe('an answer to a booking about to be cancelled', () => {
+  it.each([...DID_NOT_HEAR, ...NEEDS_A_MOMENT, ...DISAGREES, ...KEEPS_IT, 'Non, je veux plus tard'])('leaves it open: %s', (answer) => {
+    expect(leavesCancellingOpen(answer)).toBe(true);
+    expect(leavesCancellingOpen(withoutMarks(answer))).toBe(true);
+  });
+
+  it.each([...AGREES, ...CALLS_IT_OFF])('settles it: %s', (answer) => {
+    expect(leavesCancellingOpen(answer)).toBe(false);
+    expect(leavesCancellingOpen(withoutMarks(answer))).toBe(false);
   });
 });

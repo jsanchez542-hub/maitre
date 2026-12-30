@@ -1,6 +1,7 @@
 import { normalizeReference, type BookingEngine, type Session } from '../engine.js';
 import { messages } from '../i18n/index.js';
 import { bookingWaitsForPhone, isLookup, runTool, toolDefinitions, type ToolOutput } from '../tools.js';
+import { leavesCancellingOpen, leavesOpen } from './answer.js';
 import {
   comparable,
   dropGuessedTitles,
@@ -15,7 +16,7 @@ import { addUsage, NO_USAGE, type LanguageModel, type TranscriptEntry, type Usag
 import { NOTES, ownWords, type TurnInput } from './notes.js';
 import { buildSystemPrompt } from './prompt.js';
 import { sanitizeReply } from './sanitize.js';
-import { sayBackFirst, toSayBack } from './say-back.js';
+import { heardAny, sayBackFirst, toSayBack } from './say-back.js';
 import { utf8Length } from './size.js';
 
 export interface AgentOptions {
@@ -163,10 +164,11 @@ function needlessHandOver(name: string, input: unknown, transcript: readonly Tra
 }
 
 /**
- * A booking is cancelled or moved only in a reply after the one where the
- * conversation first saw it, so the guest always has a turn in between,
- * whatever the model read or was told. The prompt asks for a clear yes; what
- * the code can hold to is that the guest has heard which booking and answered.
+ * A booking is cancelled or moved only once the guest has been told which one
+ * and has answered, whatever the model read or was told: in a reply after the
+ * one where the conversation first saw it, and never on a "wait", a "not
+ * Friday" or a "keep it". A move on the phone is said back in full, and what
+ * the caller has to agree to is that (`sayBackFirst`).
  * A booking that is not theirs to change gets the tool's own answer, which
  * changes nothing either.
  */
@@ -174,8 +176,9 @@ function askFirst(engine: BookingEngine, session: Session, name: string, input: 
   if (name !== 'cancel_booking' && name !== 'change_booking') return undefined;
   const reference = normalizeReference((input as { reference?: unknown } | null)?.reference);
   if (!reference) return undefined;
-  const seen = referencesIn(earlier.flatMap((entry) => (entry.role === 'tool' ? [entry.output] : [])));
-  if (seen.includes(reference)) return undefined;
+  const seen = earlier.findIndex((entry) => entry.role === 'tool' && referencesIn([entry.output]).includes(reference));
+  const saidBack = name === 'change_booking' && session.channel === 'voice';
+  if (seen >= 0 && (saidBack || agreesTo(name, earlier.slice(seen)))) return undefined;
   const mine = engine.myBookings(session);
   const booking = mine.status === 'ok' ? mine.bookings.find((candidate) => candidate.reference === reference) : undefined;
   if (!booking) return undefined;
@@ -183,8 +186,15 @@ function askFirst(engine: BookingEngine, session: Session, name: string, input: 
     status: 'confirm_first',
     booking,
     instruction:
-      'Nothing was cancelled or changed. This booking has only just come up in the conversation: repeat it to the guest and ask for a clear yes. Call the tool again in a later reply, once they have answered yes.',
+      'Nothing was cancelled or changed: the guest has yet to say yes to it. Repeat the booking to them and ask for a clear yes. Call the tool again in a later reply, once they have answered yes.',
   };
+}
+
+/** Whether the guest has been told of a booking since the conversation first saw it, and their last message goes along with it. */
+function agreesTo(name: 'cancel_booking' | 'change_booking', since: readonly TranscriptEntry[]): boolean {
+  const answer = since.at(-1);
+  const leavesItOpen = name === 'cancel_booking' ? leavesCancellingOpen : leavesOpen;
+  return heardAny(since) && answer?.role === 'user' && !leavesItOpen(answer.text);
 }
 
 /** Whether the conversation has already passed something to the team: by hand_over, or by an allergen question the sheet could not answer. */
