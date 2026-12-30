@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { respond, trimTranscript, turnEffects, turnEvents } from '../src/agent/agent.js';
+import { cutShort } from '../src/agent/heard.js';
 import { ModelError, type TranscriptEntry } from '../src/agent/model.js';
 import { NOTES, ownWords } from '../src/agent/notes.js';
 import { buildSystemPrompt } from '../src/agent/prompt.js';
@@ -282,6 +283,72 @@ describe('cancelling and moving a booking', () => {
     const second = await respond(h.engine, mover, guest('g1'), first.transcript, 'Oui.');
     expect(second.tools.map((tool) => tool.output.status)).toEqual(['changed']);
     expect(h.engine.myBookings(guest('g1'))).toMatchObject({ bookings: [{ time: '21:30' }] });
+  });
+
+  /** The booking is found and told to the guest, who then answers a model that cancels whatever they say. */
+  async function answering(answer: string, channel: 'whatsapp' | 'voice' = 'whatsapp', heard?: string) {
+    const { h, reference } = withBooking();
+    const caller = { ...guest('g1'), channel };
+    const tells = scriptedModel([{ toolCalls: [{ name: 'my_bookings', input: {} }] }, { text: 'Vous avez une table vendredi à 20 h pour 2 personnes. Souhaitez-vous l’annuler ?' }]);
+    const told = await respond(h.engine, tells, caller, [], 'Bonjour, je vous appelle pour ma réservation.');
+    const cancels = scriptedModel([{ toolCalls: [{ name: 'cancel_booking', input: { reference } }] }, { text: 'Je l’annule, alors ?' }]);
+    const result = await respond(h.engine, cancels, caller, heard === undefined ? told.transcript : cutShort(told.transcript, heard), answer);
+    return { statuses: result.tools.map((tool) => tool.output.status), corrections: result.corrections, bookings: h.engine.myBookings(caller) };
+  }
+
+  it.each(['Attendez, je demande', 'Finalement non', 'Pas vendredi, samedi', 'Ça coupe', 'Gardez-la', 'Never mind', 'Keep it', 'Déjelo', 'No la cancele'])(
+    'cancels nothing on an answer that is no yes: %s',
+    async (answer) => {
+      const { statuses, corrections, bookings } = await answering(answer);
+      expect(statuses).toEqual(['confirm_first']);
+      expect(corrections).toContain('asked_first');
+      expect(bookings).toMatchObject({ bookings: [{ status: 'booked' }] });
+    },
+  );
+
+  it.each(['Oui', 'Oui, annulez', 'Non, annulez-la', 'Je ne viens pas vendredi, annulez-la', 'Yes, cancel it', 'No, cancel it', 'Sí, cancélela'])(
+    'does not ask again a guest who has answered: %s',
+    async (answer) => {
+      const { statuses, corrections } = await answering(answer);
+      expect(statuses).toEqual(['cancelled']);
+      expect(corrections).not.toContain('asked_first');
+    },
+  );
+
+  it('waits, on the phone, until the caller has heard which booking', async () => {
+    expect((await answering('Oui', 'voice', 'Vous avez une')).statuses).toEqual(['confirm_first']);
+    expect((await answering('Oui', 'voice', 'Vous avez une table vendredi à 20 h pour 2 personnes. Souhaitez-vous')).statuses).toEqual(['cancelled']);
+  });
+
+  it('leaves a move on the phone to the booking said back, which says the new hour', async () => {
+    const { h, reference } = withBooking();
+    const caller = { ...guest('g1'), channel: 'voice' as const };
+    const mover = scriptedModel((request, call) => {
+      if (call === 0) return { toolCalls: [{ name: 'find_table', input: { day: 'friday', time: '21:30', partySize: 2, changingReference: reference } }, { name: 'my_bookings', input: {} }] };
+      if (call === 1) return { text: 'Je peux déplacer votre table à 21 h 30. Cela vous convient-il ?' };
+      const held = request.transcript.findLast((entry) => entry.role === 'tool' && entry.name === 'find_table');
+      return call === 2 ? { toolCalls: [{ name: 'change_booking', input: { reference, holdId: held?.role === 'tool' ? held.output['holdId'] : undefined } }] } : { text: 'Je vous le redis.' };
+    });
+    const offered = await respond(h.engine, mover, caller, [], 'Je peux venir à 21 h 30 ?');
+    const result = await respond(h.engine, mover, caller, cutShort(offered.transcript, 'Je peux déplacer'), 'Oui');
+    expect(result.corrections).toContain('said_back_first');
+    expect(result.corrections).not.toContain('asked_first');
+    expect(result.reply).toMatch(/21\sh\s30/);
+  });
+
+  it('moves nothing in the chat on an answer that is no yes', async () => {
+    const { h, reference } = withBooking();
+    const mover = scriptedModel((request, call) => {
+      if (call === 0 || call === 2) return { toolCalls: [{ name: 'find_table', input: { day: 'friday', time: '21:30', partySize: 2, changingReference: reference } }] };
+      if (call === 1) return { text: 'Je peux la déplacer à 21 h 30. Cela vous convient-il ?' };
+      const held = request.transcript.findLast((entry) => entry.role === 'tool' && entry.name === 'find_table');
+      return call === 3 ? { toolCalls: [{ name: 'change_booking', input: { reference, holdId: held?.role === 'tool' ? held.output['holdId'] : undefined } }] } : { text: 'À quelle heure, alors ?' };
+    });
+    const booked = await respond(h.engine, scriptedModel([{ toolCalls: [{ name: 'my_bookings', input: {} }] }, { text: 'Vendredi à 20 h, pour 2 personnes.' }]), guest('g1'), [], 'Ma réservation ?');
+    const offered = await respond(h.engine, mover, guest('g1'), booked.transcript, 'Plus tard, c’est possible ?');
+    const result = await respond(h.engine, mover, guest('g1'), offered.transcript, 'Laissez tomber');
+    expect(result.tools.map((tool) => tool.output.status)).toEqual(['available', 'confirm_first']);
+    expect(h.engine.myBookings(guest('g1'))).toMatchObject({ bookings: [{ time: '20:00' }] });
   });
 
   it('leaves a booking that is not the guest’s to the tool’s own answer, which changes nothing', async () => {

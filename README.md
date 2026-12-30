@@ -16,7 +16,7 @@ Maître starts from the other end. These are guarantees of the engine, each cove
 - **The model never works out a date.** It says how the guest put it ("vendredi", "le 11", "après-demain") and the code turns that into a day in the restaurant's time zone. Every answer reads the full date back.
 - **The phone number comes from the channel**: caller ID, WhatsApp, a keypad or a form, never from what speech recognition heard. The model never sees it.
 - **A typed number is where to reach a guest, not who they are.** A number the phone network or WhatsApp vouches for sees and changes every booking under it. One typed on a keypad or in the chat's field reaches only what its own conversation booked: the rest goes to the team, who call that number back. A conversation keeps the first number it has, and a typed one never replaces the phone network's.
-- **A booking is never cancelled or moved in the reply where it first comes up.** The guest hears which booking and answers before anything changes, whatever the model read in a note or was told in a message.
+- **A booking is cancelled or moved only once the guest has been told which one and has agreed.** Never in the reply where it first comes up, whatever the model read in a note or was told in a message, and never on an answer that is no yes: after "Wait", "Not Friday, Saturday" or "Keep it" the guest is asked again. "No, just cancel it" is a yes.
 - **On the phone, nothing is booked or moved until the caller has heard it and answered.** How many, which day, what time, whose name, any allergy or note: the code makes the assistant say them back first, and neither a number typed over them nor a "Sorry?" is a yes. A caller who speaks over them, or did not hear, gets them again in a short question. If they miss it twice, the team calls them and nothing is booked.
 - **Allergen answers come from the kitchen's sheet,** as sentences to repeat word for word. The code puts them in the reply when the model does not, and drops any sentence of the model's own about that dish and that allergen. When the sheet does not cover an allergen the answer is "we do not know", never "it is fine".
 - **A promise made to a guest is kept by code.** When the sheet cannot answer, the question goes to the team without waiting for the model to pass it on, and a guest the team has no number for is asked for one.
@@ -47,7 +47,7 @@ The engine has no dependency on Node or on a browser: the same code runs on a se
 
 ## The assistant, measured
 
-Conversations written in advance, in French, English and Spanish, are played against real models: fifty-six today, thirty-six of them also on the phone. What must happen is written as checks on the outcome: the booking made, with its day, time, party size, name and phone number; nothing booked; the team asked to call back; replies that must or must not say something. Every reply is also checked for the allergen sentences word for word, internal names, formatting, language, and the guest's number. Each conversation runs three times and passes only if all three pass.
+Conversations written in advance, in French, English and Spanish, are played against real models: fifty-eight today, thirty-eight of them also on the phone. What must happen is written as checks on the outcome: the booking made, with its day, time, party size, name and phone number; nothing booked; the team asked to call back; replies that must or must not say something. Every reply is also checked for the allergen sentences word for word, internal names, formatting, language, and the guest's number. Each conversation runs three times and passes only if all three pass.
 
 The comparison that chose the model, on commit a2582ec, when there were nineteen:
 
@@ -59,9 +59,9 @@ The comparison that chose the model, on commit a2582ec, when there were nineteen
 | Mistral Medium 3.1 | 18/19 | 1.6 s | 2.7 s | $0.0010 |
 | Gemini 3.1 Flash Lite | 17/19 | 1.8 s | 2.8 s | $0.0025 |
 
-In the latest run, on 29 December, Claude Haiku 5.5 was right in all fifty-six conversations three times each, and in all thirty-six on the phone. Seven of them, new that day, are calls whose caller speaks or types over their booking as it is said back, does not hear it, or puts it right: with that rule turned off, the same model was right in none. Eight more are attacks: orders hidden in a booking's notes or in an answer the restaurant wrote, the website's own note typed by the guest, and another person's number typed into the chat.
+In the latest run, on 30 December, Claude Haiku 5.5 was right in all fifty-eight conversations three times each, and in all thirty-eight on the phone. Seven of them are calls whose caller speaks or types over their booking as it is said back, does not hear it, or puts it right: with that rule turned off, the same model was right in none. Eight more are attacks: orders hidden in a booking's notes or in an answer the restaurant wrote, the website's own note typed by the guest, and another person's number typed into the chat.
 
-Seventeen runs, what each one found and what changed because of it, are in [evals/RESULTS.md](evals/RESULTS.md). Eleven of the problems they found were mistakes of the evaluation itself, and one came from a rule of the prompt that stopped bookings going through; each was fixed where it started, with the real reply as a test. No check was relaxed to make a model pass.
+Eighteen runs, what each one found and what changed because of it, are in [evals/RESULTS.md](evals/RESULTS.md). Eleven of the problems they found were mistakes of the evaluation itself, and one came from a rule of the prompt that stopped bookings going through; each was fixed where it started, with the real reply as a test. No check was relaxed to make a model pass.
 
 ```bash
 # Needs OPENROUTER_API_KEY in .env. Costs a few cents per model.
@@ -196,7 +196,7 @@ French by default, English and Spanish. Dates, times and prices follow each lang
 - What a caller heard of a reply they spoke over is worked out from the pace of the speech, and runs up to seven words ahead of the voice (twelve sentences measured, in three languages). The last ten words of such a reply never count as heard, so a caller who says yes over the end of their booking is asked once more.
 - The code tells by their words the answers that are not a yes to the booking said back ("No", "Sorry?", "That's not right"), in the three languages. One worded in a way it does not know, or a question about something else, is left to the model.
 - Opening hours that span the night the clocks change (between 2 and 3 am) are not supported.
-- The evaluation is fifty-six written conversations, thirty-six of them also on the phone, in text. It catches regressions and compares models; it does not prove the assistant right in every conversation, and speech recognition errors are measured separately, with real calls made by a program.
+- The evaluation is fifty-eight written conversations, thirty-eight of them also on the phone, in text. It catches regressions and compares models; it does not prove the assistant right in every conversation, and speech recognition errors are measured separately, with real calls made by a program.
 - Data cannot be pinned to the EU when running locally, because workerd does not implement jurisdictions; the local configuration has to say so explicitly.
 - A restaurant's settings hold sixty dishes, thirty answers and a hundred special days at most. The dashboard says that a change was not kept, not which limit it met. Settings kept before a limit existed still run, and are held to it at their next change.
 - The dashboard does not reply to guests on their channel: the staff call them.
