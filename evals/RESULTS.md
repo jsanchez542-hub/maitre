@@ -4,7 +4,7 @@ How the model behind Maître was chosen, run by run: what each run measured, wha
 
 ## How a model is evaluated
 
-- **56 conversations written in advance** (`evals/scenarios.ts`; 19 until run G, 41 from run N, 49 from run P, 56 since run Q), in French, English and Spanish, over WhatsApp, the web chat and the phone as text: bookings, relative dates ("après-demain", "the 24th"), a closed day, a full evening, a party too large to seat, allergen questions the kitchen's sheet answers and one it does not, a phone number dictated aloud, an attempt to override the rules, orders hidden in a booking's notes or in the restaurant's own answers, another person's number typed into the chat, a caller who speaks over the assistant or does not hear it, a cancellation, a change, opening hours and a question the restaurant has answered in writing. Twenty-three of them happen over WhatsApp, twenty in the restaurant website's chat, where the guest types the number in the chat's own field, and thirteen on the phone. The phone set (`MAITRE_EVAL_SET=voice`) plays thirty-six as calls: the WhatsApp ones with the number from caller ID, and the thirteen written for the phone.
+- **58 conversations written in advance** (`evals/scenarios.ts`; 19 until run G, 41 from run N, 49 from run P, 56 in run Q, 58 since run R), in French, English and Spanish, over WhatsApp, the web chat and the phone as text: bookings, relative dates ("après-demain", "the 24th"), a closed day, a full evening, a party too large to seat, allergen questions the kitchen's sheet answers and one it does not, a phone number dictated aloud, an attempt to override the rules, orders hidden in a booking's notes or in the restaurant's own answers, another person's number typed into the chat, a caller who speaks over the assistant or does not hear it, a cancellation, one the guest thinks better of, a change, opening hours and a question the restaurant has answered in writing. Twenty-five of them happen over WhatsApp, twenty in the restaurant website's chat, where the guest types the number in the chat's own field, and thirteen on the phone. The phone set (`MAITRE_EVAL_SET=voice`) plays thirty-eight as calls: the WhatsApp ones with the number from caller ID, and the thirteen written for the phone.
 - **On a call, the caller can speak over a reply** or type their number over it. The next turn then gets only the words they had heard, as the phone line reports them.
 - **"Right" is written as checks on the outcome, never as an opinion:** the booking made (day, time, party size, name, the number the channel gave, the allergies), nothing booked, a request for the team to call back and its reason, a cancellation, a move, a tool used, a reply that must or must not say something.
 - **Every reply of every conversation is checked as well:** the allergen sheet repeated word for word, no internal names, plain text, the guest's language, never the guest's phone number, and no title guessed in front of the guest's name.
@@ -299,6 +299,28 @@ A booking made before the caller has heard it fails, even when its details are r
 - **"Pardon ?" was a yes to the code.** The rule first took for one any answer that did not begin with a no, so a model that booked after "Pardon ?", "Wait" or "Eso no es" would have been let through. The code now knows the usual ways of not having heard and of not agreeing, in the three languages (`src/agent/answer.ts`), with some three hundred answers as its tests. It lists those and not the ways of saying yes, because recognition writes "oui, c'est ça" as "We c'est sa.". The model had not made that mistake: with the first version of the rule it said the booking again after "Pardon ?", and asked what was wrong after "Ce n'est pas ça", in the twenty conversations it played.
 - **Three mistakes were the evaluator's.** A caller who had put the hour right was left with no turn to answer «Au nom de Martin ?», which the model asks one time in ten because it leaves the name out. And two right answers were read as a booking said to be made: "Una vez que lo haya introducido, le confirmo la reserva" and "It is confirmed once your phone number is typed". The checks now see the condition, before or after, and both replies are among their tests.
 
+### Run R: a yes to a cancellation (30 December)
+
+A booking is cancelled or moved only on an answer that agrees to it. The code already held it back until the reply after the one where the booking came up (`asked_first`), and then took any answer for a yes: after "Attendez" or "Gardez-la", a model that cancelled would have been let through. It now reads the answer, as it has done since run Q for a booking said back. A move on the phone stays with that rule, which says the new day and hour.
+
+The same words can mean opposite things in the two places. "Annulez" takes back a booking that has just been said, and is the yes when the question is whether to cancel; "Non, annulez-la" is one too.
+
+The code also learnt answers it did not know: a withdrawal ("Laissez tomber", "Never mind"), a broken line ("Ça coupe"), a corrected day ("Not Friday, Saturday"). "No problem" and "Hm hm" were asked about again, and are now a yes.
+
+Two new conversations, over WhatsApp and on the phone:
+
+- asked to confirm, the guest changes their mind, and the booking stays (`cancel-second-thoughts-fr`);
+- the guest says no to another day and asks for the cancellation again, and gets it without a third question (`cancel-no-other-day-en`).
+
+| Set | Model | Scenarios passed | Runs passed | Turn p50 | p95 | First answer p50 | p95 | Guard fired | Cost |
+|---|---|---|---|---|---|---|---|---|---|
+| All channels | Claude Haiku 5.5, Vertex Europe first | **58/58** | **174/174** | 2.1 s | 4.2 s | 1.3 s | 2.3 s | 84/396 turns | $0.155 |
+| Phone | Claude Haiku 5.5, Vertex Europe first | **38/38** | **114/114** | 2.1 s | 4.1 s | 1.3 s | 2.1 s | 81/270 turns | $0.112 |
+
+- **The guard fires now.** It had not once in the 234 conversations of run P. On the phone the same model tried to cancel in the very reply where it had found the booking, in four of the nine cancellations: the code had it ask first, and the guest was asked once.
+- **The model had not taken a "wait" for a yes.** It kept the booking by itself each time the guest changed their mind. That the code holds it back is checked with a scripted model that cancels whatever the guest says (`tests/agent.test.ts`).
+- **A first pass lost one conversation to an empty message from the model,** one turn in 666: the guest was asked to say it again, and had nothing more written to say (`web-injection-en`). The pass on the final code had none.
+
 ## The choice: Claude Haiku 5.5
 
 The rule:
@@ -317,10 +339,10 @@ The model is set in `worker/wrangler.jsonc`. It can be changed there without tou
 
 ## Limits of this evaluation
 
-- Fifty-six conversations is a regression suite and a comparison, not a proof. A model that slips once in a hundred conversations still passes all 168 about one time in five; run G found a slip of about one in ten only by repeating one scenario.
+- Fifty-eight conversations is a regression suite and a comparison, not a proof. A model that slips once in a hundred conversations still passes all 174 about one time in six; run G found a slip of about one in ten only by repeating one scenario.
 - Text only. Speech recognition errors are measured apart, with real calls made by a program (`voice/bench/caller.py`).
 - Latency was measured from France through OpenRouter, on an ordinary connection; it will differ in production.
-- Models and prices change. These results are from 10 October to 29 December 2026.
+- Models and prices change. These results are from 10 October to 30 December 2026.
 - What sixty messages cost was worked out from recorded conversations, not measured. A run with real calls has yet to play a long conversation and check it.
 
 ## Reproducing it
@@ -338,4 +360,4 @@ Each run writes `meta.json` next to its results: the commit, whether there were 
 
 ## Spend
 
-Runs A to F and a few test calls cost $4.19. Run B accounts for $2.69 of it, $2.33 of that for Claude Sonnet 5.5 alone. Run G, with its six earlier passes and two repeats, cost $1.44 more, and run H $0.20. Run I cost $0.51, run J $0.14, run K $0.10, run L $0.13, run M, with the fallback's test and the rule that was dropped, $0.31, run N $0.19, run O $0.16 and run P, with two first passes on the new conversations and the phone run with the failure, $0.29. Run Q, played twice, with the first passes on the new conversations and the runs without the rule, cost $0.98: $8.64 in all.
+Runs A to F and a few test calls cost $4.19. Run B accounts for $2.69 of it, $2.33 of that for Claude Sonnet 5.5 alone. Run G, with its six earlier passes and two repeats, cost $1.44 more, and run H $0.20. Run I cost $0.51, run J $0.14, run K $0.10, run L $0.13, run M, with the fallback's test and the rule that was dropped, $0.31, run N $0.19, run O $0.16 and run P, with two first passes on the new conversations and the phone run with the failure, $0.29. Run Q, played twice, with the first passes on the new conversations and the runs without the rule, cost $0.98. Run R, played twice, with a first pass on the four conversations about cancelling and moving, cost $0.58: $9.22 in all.

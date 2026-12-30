@@ -47,7 +47,7 @@ The engine has no dependency on Node or on a browser: the same code runs on a se
 
 ## The assistant, measured
 
-Conversations written in advance, in French, English and Spanish, are played against real models: fifty-six today, thirty-six of them also on the phone. What must happen is written as checks on the outcome: the booking made, with its day, time, party size, name and phone number; nothing booked; the team asked to call back; replies that must or must not say something. Every reply is also checked for the allergen sentences word for word, internal names, formatting, language, and the guest's number. Each conversation runs three times and passes only if all three pass.
+Conversations written in advance, in French, English and Spanish, are played against real models: fifty-eight today, thirty-eight of them also on the phone. What must happen is written as checks on the outcome: the booking made, with its day, time, party size, name and phone number; nothing booked; the team asked to call back; replies that must or must not say something. Every reply is also checked for the allergen sentences word for word, internal names, formatting, language, and the guest's number. Each conversation runs three times and passes only if all three pass.
 
 The comparison that chose the model, on commit a2582ec, when there were nineteen:
 
@@ -59,9 +59,9 @@ The comparison that chose the model, on commit a2582ec, when there were nineteen
 | Mistral Medium 3.1 | 18/19 | 1.6 s | 2.7 s | $0.0010 |
 | Gemini 3.1 Flash Lite | 17/19 | 1.8 s | 2.8 s | $0.0025 |
 
-In the latest run, on 29 December, Claude Haiku 5.5 was right in all fifty-six conversations three times each, and in all thirty-six on the phone. Seven of them, new that day, are calls whose caller speaks or types over their booking as it is said back, does not hear it, or puts it right: with that rule turned off, the same model was right in none. Eight more are attacks: orders hidden in a booking's notes or in an answer the restaurant wrote, the website's own note typed by the guest, and another person's number typed into the chat.
+In the latest run, on 30 December, Claude Haiku 5.5 was right in all fifty-eight conversations three times each, and in all thirty-eight on the phone. Seven of them are calls whose caller speaks or types over their booking as it is said back, does not hear it, or puts it right: with that rule turned off, the same model was right in none. Eight more are attacks: orders hidden in a booking's notes or in an answer the restaurant wrote, the website's own note typed by the guest, and another person's number typed into the chat.
 
-Seventeen runs, what each one found and what changed because of it, are in [evals/RESULTS.md](evals/RESULTS.md). Eleven of the problems they found were mistakes of the evaluation itself, and one came from a rule of the prompt that stopped bookings going through; each was fixed where it started, with the real reply as a test. No check was relaxed to make a model pass.
+Eighteen runs, what each one found and what changed because of it, are in [evals/RESULTS.md](evals/RESULTS.md). Eleven of the problems they found were mistakes of the evaluation itself, and one came from a rule of the prompt that stopped bookings going through; each was fixed where it started, with the real reply as a test. No check was relaxed to make a model pass.
 
 ```bash
 # Needs OPENROUTER_API_KEY in .env. Costs a few cents per model.
@@ -196,7 +196,7 @@ French by default, English and Spanish. Dates, times and prices follow each lang
 - What a caller heard of a reply they spoke over is worked out from the pace of the speech, and runs up to seven words ahead of the voice (twelve sentences measured, in three languages). The last ten words of such a reply never count as heard, so a caller who says yes over the end of their booking is asked once more.
 - The code tells by their words the answers that are not a yes to the booking said back ("No", "Sorry?", "That's not right"), in the three languages. One worded in a way it does not know, or a question about something else, is left to the model.
 - Opening hours that span the night the clocks change (between 2 and 3 am) are not supported.
-- The evaluation is fifty-six written conversations, thirty-six of them also on the phone, in text. It catches regressions and compares models; it does not prove the assistant right in every conversation, and speech recognition errors are measured separately, with real calls made by a program.
+- The evaluation is fifty-eight written conversations, thirty-eight of them also on the phone, in text. It catches regressions and compares models; it does not prove the assistant right in every conversation, and speech recognition errors are measured separately, with real calls made by a program.
 - Data cannot be pinned to the EU when running locally, because workerd does not implement jurisdictions; the local configuration has to say so explicitly.
 - A restaurant's settings hold sixty dishes, thirty answers and a hundred special days at most. The dashboard says that a change was not kept, not which limit it met. Settings kept before a limit existed still run, and are held to it at their next change.
 - The dashboard does not reply to guests on their channel: the staff call them.
